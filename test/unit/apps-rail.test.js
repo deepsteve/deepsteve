@@ -149,10 +149,12 @@ async function setup({ enabled = ['inbox', 'tower', 'tasks', 'core'], mods = MOD
   return { mod, ModManager: mod.ModManager, tabs };
 }
 
+// The Apps list. The Home block is an .app-list too (for its border), so it is skipped here.
 const rowsOf = (rail) => {
-  const list = rail.children.find(c => c.classList.contains('app-list'));
+  const list = rail.children.find(c => c.classList.contains('app-list') && !c.classList.contains('home-list'));
   return list ? list.children : [];
 };
+const homeRowOf = (rail) => rail.children.find(c => c.classList.contains('home-list'))?.children[0];
 const labelOf = (row) => row.children.find(c => c.classList.contains('context-row-label'))?.textContent;
 
 // ------------------------------------------------------------------------ tests
@@ -207,6 +209,76 @@ test('a disabled app is not listed, and neither is a skill that claims the flag'
   const { ModManager: m2 } = await setup({ enabled: ['inbox', 'skill:merge'] });
   assert.deepStrictEqual(m2.getApps().map(m => m.id), ['inbox'],
     'GET /api/mods appends skills to the same array; they are never a place to work from');
+});
+
+// ------------------------------------------------------------------------- Home
+//
+// One app may claim the row above the Apps header with `"home": true`. Deep Steve ships no
+// Home app; the slot is the whole feature, so these pin where the row goes and that it is the
+// app's ordinary row otherwise.
+
+const HOME = { id: 'dash', name: 'Home', description: 'My home page', entry: 'index.html', app: true, home: true, toolbar: { label: 'Home' } };
+const HOME_MODS = [HOME, ...MODS];
+
+test('an app with "home": true gets its own row ABOVE the Apps header, with a house', async () => {
+  const { mod } = await setup({ mods: HOME_MODS, enabled: ['dash', 'inbox', 'tower'] });
+  const rail = fakeElement();
+  mod.appendAppRows(rail);
+
+  const [homeList, header] = rail.children;
+  assert.ok(homeList.classList.contains('home-list'), 'the Home block comes first');
+  assert.ok(homeList.classList.contains('app-list'),
+    'an .app-list, so its bottom border keeps it apart from Apps once the rail collapses');
+  assert.strictEqual(header.textContent, 'Apps');
+
+  const row = homeRowOf(rail);
+  assert.strictEqual(labelOf(row), 'Home', 'labelled by the app, like any app row');
+  assert.strictEqual(row.dataset.appId, 'dash');
+  for (const c of ['context-row', 'app-row', 'has-icon', 'home-row']) assert.ok(row.classList.contains(c), c);
+  const icon = row.children.find(c => c.classList.contains('context-row-icon'));
+  assert.ok(icon.classList.contains('is-home'));
+  assert.match(icon.innerHTML, /<svg/, 'a drawn house, not a derived "H"');
+
+  assert.deepStrictEqual([...rowsOf(rail)].map(labelOf), ['Inbox'], 'listed once, not again under Apps');
+});
+
+test('Home alone draws no Apps header', async () => {
+  const { mod } = await setup({ mods: HOME_MODS, enabled: ['dash', 'tower'] });
+  const rail = fakeElement();
+  mod.appendAppRows(rail);
+  assert.strictEqual(rail.children.length, 1);
+  assert.ok(rail.children[0].classList.contains('home-list'));
+});
+
+test('without an enabled Home app the rail is exactly what it was', async () => {
+  const { mod, ModManager } = await setup({ mods: HOME_MODS, enabled: ['inbox'] });
+  const rail = fakeElement();
+  mod.appendAppRows(rail);
+  assert.strictEqual(homeRowOf(rail), undefined);
+  assert.strictEqual(rail.children[0].textContent, 'Apps');
+  assert.strictEqual(ModManager.getHomeApp(), null);
+});
+
+test('the first claimant in manifest order is Home; a second one stays under Apps', async () => {
+  const other = { id: 'board', name: 'Board', entry: 'index.html', app: true, home: true };
+  const { mod, ModManager } = await setup({ mods: [HOME, other, ...MODS], enabled: ['dash', 'board', 'inbox'] });
+  const rail = fakeElement();
+  mod.appendAppRows(rail);
+  assert.strictEqual(homeRowOf(rail).dataset.appId, 'dash');
+  assert.strictEqual(ModManager.getHomeApp().id, 'dash');
+  assert.deepStrictEqual([...rowsOf(rail)].map(labelOf), ['Board', 'Inbox']);
+});
+
+test('clicking the Home row opens it, and marks it active like any app row', async () => {
+  const { mod, ModManager } = await setup({ mods: HOME_MODS, enabled: ['dash', 'inbox'] });
+  const rail = fakeElement();
+  mod.appendAppRows(rail);
+  homeRowOf(rail).onclick();
+  assert.strictEqual(ModManager.getActiveViewId(), 'dash');
+  assert.strictEqual(homeRowOf(rail).classList.contains('active'), true);
+  assert.strictEqual(rowsOf(rail)[0].classList.contains('active'), false);
+  ModManager.hideView('dash');
+  assert.strictEqual(homeRowOf(rail).classList.contains('active'), false);
 });
 
 test('an app has NO toolbar button — the rail and the palette are its two entries (#662)', async () => {
@@ -625,4 +697,16 @@ test('an auth rejection stops the poll dead (#676)', async (t) => {
 
   await ModManager.refreshAppBadges();
   assert.strictEqual(server.urls.length, 1, 'and nothing re-polls a cookie the server refused');
+});
+
+test('a badged Home app shows its count on the house, like any app', async (t) => {
+  fakeTimers(t);
+  const server = countServer(() => 2);
+  const mods = [{ ...HOME, badge: { url: '/api/dash/count' } }, ...MODS];
+  const { mod } = await setup({ enabled: ['dash', 'inbox'], mods, onFetch: server.onFetch });
+  const rail = fakeElement();
+  mod.appendAppRows(rail);
+  await settle();
+  assert.strictEqual(shown(badgeOf(homeRowOf(rail))), '2');
+  assert.deepStrictEqual(server.urls, ['/api/dash/count']);
 });

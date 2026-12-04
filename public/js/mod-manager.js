@@ -2235,64 +2235,102 @@ function appendAppRows(rail) {
   const apps = getApps();
   if (!rail || !apps.length) return;
 
-  const header = document.createElement('div');
-  header.className = 'context-rail-header';
-  header.textContent = 'Apps';
-  // The section-level half of the badge menu (#718). The header drops out of the collapsed
-  // rail, so each badged row carries the same menu for itself below.
-  const badged = apps.filter(_hasBadge);
-  if (badged.length) {
-    header.title = 'Right-click for app options';
-    header.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      _showAppMenu(e.clientX, e.clientY, badged);
-    });
+  // Home: one app may claim the row above the Apps header with `"home": true`. It is an app
+  // like any other (same row, same click, same badge), only drawn first, on its own, with a
+  // house for an icon, and left out of the list below so it appears once. Its block is an
+  // .app-list too, so its bottom border keeps it apart from Apps in the collapsed rail.
+  const home = getHomeApp(apps);
+  if (home) {
+    const homeList = document.createElement('div');
+    homeList.className = 'app-list home-list';
+    homeList.appendChild(_appRow(home, { home: true }));
+    rail.appendChild(homeList);
   }
-  rail.appendChild(header);
 
-  const list = document.createElement('div');
-  list.className = 'app-list';
-  for (const mod of apps) {
-    const label = _appLabel(mod);
-    const row = document.createElement('div');
-    // .has-icon is what reveals .context-row-icon, which is the only thing left of a row once
-    // the rail is collapsed to squares.
-    row.className = 'context-row app-row has-icon' + (_appOnScreen(mod.id) ? ' active' : '');
-    row.dataset.appId = mod.id;
-    row.title = mod.description || label;
-
-    const { glyph, isEmoji } = tabIcon(label);
-    const iconEl = document.createElement('span');
-    iconEl.className = 'context-row-icon' + (isEmoji ? ' is-emoji' : '');
-    iconEl.setAttribute('aria-hidden', 'true');
-    iconEl.textContent = glyph;
-    row.appendChild(iconEl);
-
-    // Inside the icon, not beside the label: the icon is the one part of a row the collapsed
-    // 48px rail keeps, so anchoring here puts the count in the same place in both.
-    if (_hasBadge(mod)) {
-      const badge = document.createElement('span');
-      badge.className = 'app-row-badge';
-      iconEl.appendChild(badge);
-      appBadges.set(mod.id, badge);
-      row.addEventListener('contextmenu', (e) => {
+  const rest = apps.filter(m => m !== home);
+  if (rest.length) {
+    const header = document.createElement('div');
+    header.className = 'context-rail-header';
+    header.textContent = 'Apps';
+    // The section-level half of the badge menu (#718). The header drops out of the collapsed
+    // rail, so each badged row carries the same menu for itself in _appRow().
+    const badged = rest.filter(_hasBadge);
+    if (badged.length) {
+      header.title = 'Right-click for app options';
+      header.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        _showAppMenu(e.clientX, e.clientY, [mod]);
+        _showAppMenu(e.clientX, e.clientY, badged);
       });
     }
+    rail.appendChild(header);
 
-    const labelEl = document.createElement('span');
-    labelEl.className = 'context-row-label';
-    labelEl.textContent = label;
-    row.appendChild(labelEl);
-
-    row.onclick = _toggleModView(mod);
-    appRows.set(mod.id, row);
-    list.appendChild(row);
+    const list = document.createElement('div');
+    list.className = 'app-list';
+    for (const mod of rest) list.appendChild(_appRow(mod));
+    rail.appendChild(list);
   }
-  rail.appendChild(list);
   // From the last known counts, so a re-render never flashes the badges off until the next poll.
   _paintAppBadges();
+}
+
+/**
+ * The app that claims the Home row: the first enabled app with `"home": true`, in manifest
+ * order. A second claimant is not refused; it is listed under Apps like any other app.
+ */
+function getHomeApp(apps = getApps()) {
+  return apps.find(m => m.home === true) || null;
+}
+
+// The Home row's icon. A drawn house rather than a derived glyph: it is the one row whose
+// place, not its name, says what it is, and in the collapsed rail the icon is all that is left.
+// stroke="currentColor", so it takes the chip's colours, the collapsed rail's active ones too.
+const HOME_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
+  + '<path d="M2.5 7.2 8 2.6l5.5 4.6V13a.5.5 0 0 1-.5.5H9.6V10H6.4v3.5H3a.5.5 0 0 1-.5-.5z" '
+  + 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
+/** One app's rail row, registered for the active sweep and the badge poll. */
+function _appRow(mod, { home = false } = {}) {
+  const label = _appLabel(mod);
+  const row = document.createElement('div');
+  // .has-icon is what reveals .context-row-icon, which is the only thing left of a row once
+  // the rail is collapsed to squares.
+  row.className = 'context-row app-row has-icon' + (home ? ' home-row' : '') + (_appOnScreen(mod.id) ? ' active' : '');
+  row.dataset.appId = mod.id;
+  row.title = mod.description || label;
+
+  const iconEl = document.createElement('span');
+  iconEl.setAttribute('aria-hidden', 'true');
+  if (home) {
+    iconEl.className = 'context-row-icon is-home';
+    iconEl.innerHTML = HOME_ICON_SVG;
+  } else {
+    const { glyph, isEmoji } = tabIcon(label);
+    iconEl.className = 'context-row-icon' + (isEmoji ? ' is-emoji' : '');
+    iconEl.textContent = glyph;
+  }
+  row.appendChild(iconEl);
+
+  // Inside the icon, not beside the label: the icon is the one part of a row the collapsed
+  // 48px rail keeps, so anchoring here puts the count in the same place in both.
+  if (_hasBadge(mod)) {
+    const badge = document.createElement('span');
+    badge.className = 'app-row-badge';
+    iconEl.appendChild(badge);
+    appBadges.set(mod.id, badge);
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      _showAppMenu(e.clientX, e.clientY, [mod]);
+    });
+  }
+
+  const labelEl = document.createElement('span');
+  labelEl.className = 'context-row-label';
+  labelEl.textContent = label;
+  row.appendChild(labelEl);
+
+  row.onclick = _toggleModView(mod);
+  appRows.set(mod.id, row);
+  return row;
 }
 
 /** The name an app goes by in the rail: its row label, and its badge menu's wording. */
@@ -3804,6 +3842,7 @@ export const ModManager = {
   showAutomationsModal: _showAutomationsModal,
   // Apps + excursions (#661)
   getApps,
+  getHomeApp,
   openApp,
   isExcursionActive,
   getExcursion,

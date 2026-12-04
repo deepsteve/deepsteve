@@ -71,6 +71,16 @@ function validateManifest(mod, manifest) {
     }
   }
 
+  // Home: an app may claim the row above the Apps header. The row is an app's row, so a
+  // non-app has none to move, and a non-boolean ("yes", 1) would be read as not claiming it.
+  if ('home' in manifest) {
+    if (typeof manifest.home !== 'boolean') {
+      errors.push(`[${mod}] "home" must be true or false`);
+    } else if (manifest.home && manifest.app !== true) {
+      errors.push(`[${mod}] "home": true requires "app": true — Home is an app's rail row, drawn above Apps`);
+    }
+  }
+
   // A mod's own settings page, opened by the gear in the Mods modal. A plain file in the mod's
   // folder — the browser imports it from /mods/<id>/, so a path could reach another mod's code.
   if ('settingsModule' in manifest) {

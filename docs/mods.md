@@ -175,6 +175,23 @@ is per app id in `localStorage` (`deepsteve-app-badge-hidden`), like quiet mode,
 badge is not polled. `validate-mods.js` rejects a `badge` on a non-app, a `url` that is not a
 same-origin path, and `params` that are not string-to-string.
 
+**Home.** One app can be your Home: a row of its own at the very top of the rail, above the
+Apps header, with a drawn house for an icon. Declare it with `"home": true` beside
+`"app": true`:
+
+```json
+{ "name": "Home", "app": true, "home": true, "entry": "index.html", "toolbar": { "label": "Home" } }
+```
+
+Deep Steve ships no Home app; this is only the slot, so what a home page shows is yours to
+write. The row is the app's ordinary row moved: the same click, active state, badge and palette
+entry, and it is left out of the Apps list so it appears once. Its label is the app's
+`toolbar.label`, like any app; only the icon is fixed, because in the collapsed rail the icon is
+all that is left. The first enabled app that claims Home (`getHomeApp()`, in manifest order)
+gets the row. A second claimant is not refused; it stays under Apps. When Home is the only
+app, there is no Apps header. `validate-mods.js` rejects a `home` that is not a boolean, and
+`"home": true` without `"app": true`.
+
 ### How a mod is grouped (#673)
 
 The Mods modal has one section per **kind**. Kind is derived once, server-side, by
@@ -261,6 +278,7 @@ mods/<name>/
 | `entry` | string | no | HTML entry point, defaults to `"index.html"`. Omit for tools-only mods. |
 | `display` | string | no | `"panel"` for a docked panel, `"tab"` for a mod that opens as its own tab (`baby-browser`, `steveonardo`). Omit for fullscreen (default) or tools-only mods. |
 | `app` | boolean | no | `true` marks a fullscreen mod as an **App** — a place you work from. Adds an Apps rail row and a palette entry, unlocks the excursion API and quiet mode, and **suppresses both tab-strip buttons** (the toolbar launcher and the `←` back button). Requires `entry`. See [Apps](#apps-661). |
+| `home` | boolean | no | Apps only. `true` claims the **Home** row above the Apps header, with a house icon. The first enabled claimant wins. See [Apps](#apps-661). |
 | `badge` | object | no | Apps only. `{ url, params? }`: a same-origin route answering `{ count }`, polled by the host to draw a red count on the app's rail row. `params` maps query keys to the app's setting keys. See [Apps](#apps-661). |
 | `panel.position` | string | no | `"right"` (only value currently supported) |
 | `panel.defaultWidth` | number | no | Initial panel width in pixels |

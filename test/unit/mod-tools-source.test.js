@@ -148,6 +148,18 @@ test('validate-mods.js requires an entry for "app": true (#661)', () => {
   assert.deepStrictEqual(validateManifest('demo', base), []);
 });
 
+test('validate-mods.js lets only an app claim the Home row, and only with a boolean', () => {
+  // The Home row is an app's own rail row drawn above Apps, so a non-app has none to move,
+  // and "yes" or 1 would quietly read as not claiming it.
+  const { validateManifest } = require('../../validate-mods');
+  const app = { name: 'D', version: '1.0.0', description: 'd', app: true, entry: 'index.html' };
+  assert.deepStrictEqual(validateManifest('demo', { ...app, home: true }), []);
+  assert.deepStrictEqual(validateManifest('demo', { ...app, home: false }), []);
+  const { app: _, ...notApp } = app;
+  assert.match(validateManifest('demo', { ...notApp, home: true })[0] || '', /"home": true requires "app": true/);
+  assert.match(validateManifest('demo', { ...app, home: 'yes' })[0] || '', /"home" must be true or false/);
+});
+
 test('validate-mods.js checks a "badge" the way the host will read it (#718)', () => {
   // A badge that the host cannot use never paints and says nothing, so the build says it.
   const { validateManifest } = require('../../validate-mods');

@@ -2213,6 +2213,9 @@ kbd {
    because the square is all of a row the collapsed 48px rail keeps, so the count sits in the
    same corner expanded and collapsed. Hidden at 0 — a red 0 would be a false alarm. */
 .app-row .context-row-icon { position: relative; }
+/* The Home row's house (an app with "home": true). The svg strokes in currentColor, so it
+   follows the chip's colour here and the collapsed rail's active colours below. */
+.context-row-icon.is-home svg { display: block; width: 14px; height: 14px; }
 .app-row-badge {
   display: none;
   position: absolute;
