@@ -2213,8 +2213,13 @@ kbd {
    because the square is all of a row the collapsed 48px rail keeps, so the count sits in the
    same corner expanded and collapsed. Hidden at 0 — a red 0 would be a false alarm. */
 .app-row .context-row-icon { position: relative; }
-/* The Home row's house (an app with "home": true). The svg strokes in currentColor, so it
-   follows the chip's colour here and the collapsed rail's active colours below. */
+/* The Home block (an app with "home": true) is the first thing in the rail, so it has no
+   header above it to hold it off the top edge. Give it the room a header gives the sections
+   below (.context-rail-header's 10px), on top of the list's own inset, and a little more
+   before the divider, or its row and hover paint crowd the bezel and the line under it. */
+.app-list.home-list { padding-top: calc(var(--ds-context-radius) / 6 + 8px); padding-bottom: 8px; }
+/* The Home row's house. The svg strokes in currentColor, so it follows the chip's colour here
+   and the collapsed rail's active colours below. */
 .context-row-icon.is-home svg { display: block; width: 14px; height: 14px; }
 .app-row-badge {
   display: none;
