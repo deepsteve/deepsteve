@@ -454,11 +454,8 @@ export function appendRailRows(list, railMods, ownerContextId = null) {
 export function makeRailRow(mod, ownerContextId = null) {
   const row = document.createElement('div');
   railRows.set(mod.id, row);
-  // `has-icon` follows the same rule project rows follow (#569): the expanded rail shows
-  // a chip only for a CHOSEN icon, never a derived monogram — otherwise every row grows
-  // an identical-looking square. The collapsed icon rail shows one either way.
-  row.className = 'context-row project-mod-row' + (mod.icon ? ' has-icon' : '')
-    + (needsApproval(mod) ? ' needs-approval' : '');
+  // Every rail row shows its icon square, a derived monogram included, so labels line up.
+  row.className = 'context-row project-mod-row' + (needsApproval(mod) ? ' needs-approval' : '');
   row.dataset.projectModId = mod.id;
   // The name, and nothing else — except "needs approval", which the dimmed row cannot say on
   // its own. The title's job is to show what the rail truncates; a tooltip that restates the

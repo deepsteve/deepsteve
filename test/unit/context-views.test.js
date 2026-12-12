@@ -714,14 +714,50 @@ test('archived context is dropped from the rail list into the Archived section (
   assert.deepStrictEqual(mainRows, ['All', 'Alpha']); // Beta archived → not listed
 
   const [toggleRow] = railChildren(rail, 'context-archived-toggle');
-  assert.strictEqual(toggleRow.textContent, '▸ Archived (1)');
+  assert.deepStrictEqual(toggleRow.children.map(c => c.textContent), ['Archived', '1', '']);
+  assert.strictEqual(toggleRow.className.split(' ').includes('open'), false);
   assert.strictEqual(lists.length, 1); // collapsed → no archived list rendered
 
   toggleRow.onclick();
   const after = railChildren(rail, 'context-archived-toggle')[0];
-  assert.strictEqual(after.textContent, '▾ Archived (1)');
+  assert.strictEqual(after.className.split(' ').includes('open'), true);
   const archivedList = railChildren(rail, 'context-archived-list')[0];
+  assert.ok(archivedList.className.split(' ').includes('open'), 'open → the compact tier');
   assert.deepStrictEqual(archivedList.children.map(r => r.children[1]?.textContent), ['Beta']);
+});
+
+// Being in an archived project used to force the whole section open, which on a real rail
+// put 37 rows (and four projects' mod chips) between the live projects and "+ New project".
+test('shut, the Archived section shows only the archived project you are in', async () => {
+  const CTX_C = { id: 'ctxc', name: 'Gamma', dirs: ['/tmp/gamma'], archived: true };
+  const { mod, toggle, rail } = await setup({ contexts: [CTX_A, ARCHIVED_B, CTX_C] });
+  toggle.listeners.click();
+  mod.setActiveContext('ctxb');
+
+  const labels = (list) => list.children.map(r => r.children[1]?.textContent);
+  const [toggleRow] = railChildren(rail, 'context-archived-toggle');
+  assert.strictEqual(toggleRow.className.split(' ').includes('open'), false, 'still shut');
+  assert.deepStrictEqual(toggleRow.children.map(c => c.textContent)[1], '2');
+  const [current] = railChildren(rail, 'context-archived-list');
+  assert.deepStrictEqual(labels(current), ['Beta'], 'only the project you are in');
+  assert.strictEqual(current.className.split(' ').includes('open'), false, 'a full-size row, not the compact tier');
+  assert.ok(current.children[0].className.split(' ').includes('active'), 'drawn selected');
+
+  // Opening and shutting it is a disclosure, never a pick: the filter stays on Beta.
+  toggleRow.onclick();
+  assert.deepStrictEqual(labels(railChildren(rail, 'context-archived-list')[0]), ['Beta', 'Gamma']);
+  railChildren(rail, 'context-archived-toggle')[0].onclick();
+  assert.strictEqual(mod.getActiveContextId(), 'ctxb');
+  assert.deepStrictEqual(labels(railChildren(rail, 'context-archived-list')[0]), ['Beta']);
+});
+
+test('rows carry no tooltip; the hint says right-click and drag once', async () => {
+  const { toggle, rail } = await setup({ contexts: [CTX_A] });
+  toggle.listeners.click();
+  const rows = railChildren(rail, 'context-list')[0].children;
+  assert.deepStrictEqual(rows.map(r => r.title), ['', ''], 'All and Alpha');
+  const [hint] = railChildren(rail, 'context-hint');
+  assert.deepStrictEqual(hint.children.map(c => c.textContent), ['Right-click edits · drag sorts', '⌘↑/↓ switch · ⌘P hide']);
 });
 
 test('no archived contexts → no Archived section (#601)', async () => {

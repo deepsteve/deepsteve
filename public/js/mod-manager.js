@@ -2292,9 +2292,7 @@ const HOME_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidd
 function _appRow(mod, { home = false } = {}) {
   const label = _appLabel(mod);
   const row = document.createElement('div');
-  // .has-icon is what reveals .context-row-icon, which is the only thing left of a row once
-  // the rail is collapsed to squares.
-  row.className = 'context-row app-row has-icon' + (home ? ' home-row' : '') + (_appOnScreen(mod.id) ? ' active' : '');
+  row.className = 'context-row app-row' + (home ? ' home-row' : '') + (_appOnScreen(mod.id) ? ' active' : '');
   row.dataset.appId = mod.id;
   row.title = mod.description || label;
 

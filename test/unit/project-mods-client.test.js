@@ -325,12 +325,15 @@ test('a rail row is shaped like a context row, so the collapsed icon rail styles
   assert.strictEqual(label.textContent, 'A Dash');
 });
 
-test('has-icon follows the project-row rule: chosen icons show in the expanded rail, monograms do not', async () => {
+test('every mod row carries an icon square, a chosen icon or a derived monogram', async () => {
   const { mod } = await setup();
-  // .context-row.has-icon .context-row-icon is the CSS gate (#569). Without the class
-  // the chip is display:none in the expanded rail — the mod's emoji simply vanished.
-  assert.ok(mod.makeRailRow(modA).className.includes('has-icon'), 'a chosen icon shows');
-  assert.ok(!mod.makeRailRow(modB).className.includes('has-icon'), 'a derived monogram does not');
+  // Every rail row shows its square, so every label starts at the same x. A row with no
+  // square (the old .has-icon gate hid derived monograms) started 28px left of the others.
+  for (const m of [modA, modB]) {
+    const [icon] = mod.makeRailRow(m).children;
+    assert.ok(icon.className.split(' ').includes('context-row-icon'), `${m.id}: the square comes first`);
+    assert.ok(icon.textContent, `${m.id}: the square has a glyph`);
+  }
 });
 
 test('a mod with no icon falls back to the same derivation tabs use', async () => {

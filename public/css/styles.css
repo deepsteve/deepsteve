@@ -2195,7 +2195,7 @@ kbd {
   #context-rail.rail-opening > * { animation: none; }
 }
 
-.context-rail-header { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--ds-text-secondary); padding: 10px 12px 6px; }
+.context-rail-header { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--ds-text-secondary); padding: 10px 12px 6px var(--ds-rail-content-x); }
 /* Inset + round the rows proportionally to the rail's corner radius so a row's
    full-width highlight can never reach — and bleed past — the rounded bezel
    (#577). A bordered scroll container doesn't reliably clip children at rounded
@@ -2242,9 +2242,17 @@ kbd {
 }
 .app-row-badge.visible { display: block; }
 #context-rail.collapsed .app-row-badge { right: -8px; }
-.context-row { display: flex; align-items: center; gap: 6px; padding: 7px 12px; cursor: pointer; color: var(--ds-text-secondary); font-size: 13px; border-left: 3px solid transparent; border-radius: calc(var(--ds-context-radius) / 2); }
+/* One grid for the whole rail. Every row shows its 22px icon square (a monogram when no icon
+   was chosen), so every row is 30px tall and every label starts at the same x. Headers, the
+   Archived header, "+ New project" and the hint start at --ds-rail-content-x, which is where
+   the icon squares start: the list's radius-derived inset plus the row's 12px. */
+#context-rail { --ds-rail-content-x: calc(var(--ds-context-radius) / 3 + 12px); }
+.context-row { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 12px; cursor: pointer; color: var(--ds-text-secondary); font-size: 13px; border-radius: calc(var(--ds-context-radius) / 2); }
 .context-row:hover { background: var(--ds-bg-tertiary); color: var(--ds-text-primary); }
-.context-row.active { color: var(--ds-text-bright); background: var(--ds-bg-tertiary); border-left-color: var(--ds-accent-blue); }
+.context-row.active { color: var(--ds-text-bright); background: var(--ds-bg-tertiary); }
+/* The selected mark is a short pill inside the row. It used to be a 3px border-left, which a
+   rounded row bends around its corners and which shifted the row's content 3px right. */
+.context-row.active::before { content: ''; position: absolute; left: 2px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--ds-accent-blue); }
 .context-row:active { background: var(--ds-border); }  /* after .context-row.active: equal specificity, source order lets the press show on the selected row too */
 .context-row-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Drag-to-reorder (#532): dim the row being dragged; the real DOM row moves
@@ -2316,17 +2324,12 @@ kbd {
   padding: 5px 4px;
   gap: 0;
   justify-content: center;
-  /* The 3px accent border would knock every square off its own centre — the same reason
-     the collapsed icon rail zeroes it. The .active signal moves to the outline below. */
-  border-left-width: 0;
 }
+/* A chip is marked by the outline below, not the selected pill, which would sit off its centre. */
+.project-mod-flow .context-row.project-mod-row.active::before { content: none; }
 /* The whole point of the mode. Hidden, not removed — see the note above. */
 .project-mod-flow .context-row-label { display: none; }
-/* A square for every mod, chosen icon or derived monogram. Same rule the collapsed icon
-   rail applies, for the same reason: .has-icon gates the chip in the expanded rail, and
-   without this an icon-less mod compacts down to an empty box. */
-.project-mod-flow .context-row-icon { display: inline-flex; width: 22px; height: 22px; font-size: 11px; }
-.project-mod-flow .context-row-icon.is-emoji { font-size: 15px; }
+.project-mod-flow .context-row-icon { width: 22px; height: 22px; font-size: 11px; }
 /* Which chip owns the view slot. An outline rather than the row background .active
    already paints: with the label gone, .active and :hover are both --ds-bg-tertiary and
    would be indistinguishable — and unlike a border it costs no layout, so a chip doesn't
@@ -2368,19 +2371,27 @@ kbd {
   box-shadow: inset 0 0 0 2px var(--ds-accent-blue);
 }
 .context-row.has-new .context-row-new { display: inline-block; }
-/* Archived contexts (#601): a muted disclosure row + its list, rendered between the
-   context list and "+ New context". The rows reuse .context-row wholesale (icon, count,
-   right-click menu, drag) and are just dimmed so the tier reads as secondary. */
+/* Archived contexts (#601): a header like Apps and Projects (count, then a chevron) and,
+   below it, either every archived project (open) or only the one you are in (shut). The
+   rows reuse .context-row wholesale (icon, count, right-click menu, drag). */
 /* margin-top:auto moves here (from .context-add) whenever the section exists, so the
    archived block sits directly above "+ New context" at the foot of the rail instead
    of floating under the list. The sibling rule drops .context-add's own auto margin —
    two auto margins would split the free space and re-open the gap. */
-.context-archived-toggle { margin-top: auto; padding: 7px 12px; font-size: 11px; color: var(--ds-text-secondary); cursor: pointer; user-select: none; }
+.context-archived-toggle { margin-top: auto; display: flex; align-items: center; gap: 6px; padding: 10px var(--ds-rail-content-x) 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--ds-text-secondary); cursor: pointer; user-select: none; }
 .context-archived-toggle ~ .context-add { margin-top: 0; }
-.context-archived-toggle:hover { background: var(--ds-bg-tertiary); color: var(--ds-text-primary); }
-.context-archived-toggle:active { background: var(--ds-border); }
-.context-archived-list { padding-top: 0; opacity: 0.72; }
-.context-archived-list:hover { opacity: 1; }
+.context-archived-toggle:hover { color: var(--ds-text-primary); }
+.context-archived-count { letter-spacing: 0; font-variant-numeric: tabular-nums; opacity: 0.75; }
+.context-archived-chevron { margin-left: auto; margin-right: 2px; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.15s; }
+.context-archived-toggle.open .context-archived-chevron { transform: rotate(45deg); }
+.context-archived-list { padding-top: 0; }
+/* Open, the archived projects are a tier below the live ones: 24px rows, 18px squares (centred
+   in the 22px column, so labels still line up), each row dimmed but the one you are in. */
+.context-archived-list.open > .context-row:not(.project-mod-row) { padding-block: 3px; font-size: 12px; }
+.context-archived-list.open > .context-row:not(.project-mod-row) > .context-row-icon { width: 18px; height: 18px; margin-inline: 2px; border-radius: 4px; font-size: 10px; }
+.context-archived-list.open > .context-row:not(.project-mod-row) > .context-row-icon.is-emoji { font-size: 14px; }
+.context-archived-list.open > .context-row:not(.project-mod-row).active::before { top: 5px; bottom: 5px; }
+.context-archived-list.open > .context-row:not(.project-mod-row):not(.active):not(:hover) { opacity: 0.6; }
 
 /* Same radius-derived inset + rounding as .context-list/.context-row above (#577), so the
    full-width hover/active fill can't spill past the rail's rounded bezel (#602). It matters
@@ -2388,10 +2399,12 @@ kbd {
    flush against both bottom corners. margin-inline (not the `margin` shorthand): margin-top
    is load-bearing (auto here, 0 via the .context-archived-toggle sibling rule). All three
    values are 0 in the square default theme, so nothing moves there. */
-.context-add { margin-top: auto; margin-inline: calc(var(--ds-context-radius) / 3); margin-bottom: calc(var(--ds-context-radius) / 6); border-radius: calc(var(--ds-context-radius) / 2); padding: 9px 12px; cursor: pointer; color: var(--ds-accent-green-soft); font-size: 13px; border-top: 1px solid var(--ds-border); }
+.context-add { margin-top: auto; margin-inline: calc(var(--ds-context-radius) / 3); margin-bottom: calc(var(--ds-context-radius) / 6); border-radius: calc(var(--ds-context-radius) / 2); padding: 8px 12px; cursor: pointer; color: var(--ds-accent-green-soft); font-size: 13px; border-top: 1px solid var(--ds-border); display: flex; align-items: center; gap: 6px; }
 .context-add:hover { background: var(--ds-bg-tertiary); }
 .context-add:active { background: var(--ds-border); }
-.context-hint { padding: 6px 12px 10px; font-size: 10px; color: var(--ds-text-secondary); opacity: 0.7; }
+/* The + sits in the icon column, so "New project" starts where every row's label does. */
+.context-add-plus { width: 22px; flex-shrink: 0; text-align: center; font-size: 15px; line-height: 1; }
+.context-hint { padding: 6px 12px 10px var(--ds-rail-content-x); font-size: 10px; line-height: 1.5; color: var(--ds-text-secondary); opacity: 0.7; }
 
 /* Context rail drag handle (#569) — the same 6px col-resize strip as #sidebar-resizer,
    so the two rails read as one system. It's a flex sibling between #context-rail and
@@ -2408,11 +2421,11 @@ kbd {
 #context-resizer:hover { background: rgba(88, 166, 255, 0.5); }
 
 /* Per-context icon square (#569). Copies .tab .tab-icon (see the vertical-tabs icon rail)
-   so a collapsed context rail and a collapsed tab rail are pixel-identical. Hidden by
-   default; shown next to the name in the EXPANDED rail only for a chosen icon (.has-icon),
-   and shown for every row in the collapsed rail (#context-rail.collapsed rules below). */
+   so a collapsed context rail and a collapsed tab rail are pixel-identical. Every row shows
+   one, expanded and collapsed: the chosen icon, or the monogram/glyph applyContextIcon and
+   tabIcon derive. A row without one started its label 28px left of its neighbours. */
 .context-row-icon {
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
@@ -2425,13 +2438,19 @@ kbd {
   background: var(--ds-bg-tertiary);
   color: var(--ds-text-secondary);
 }
-/* An emoji brings its own colour/silhouette; a monogram needs the chip to read as an icon. */
-.context-row-icon.is-emoji { background: transparent; font-size: 15px; }
+/* An emoji brings its own colour/silhouette; a monogram needs the chip to read as an icon.
+   18px is what makes an emoji's glyph read as the same size as a 22px image or chip; the
+   collapsed rail keeps the tab rail's 15px (below), which it has to match pixel for pixel. */
+.context-row-icon.is-emoji { background: transparent; font-size: 18px; }
 /* An uploaded PNG/SVG (#579) fills the square, contained + centred; no chip background so a
    transparent icon reads cleanly at both rail (~24px) and panel size. */
 .context-row-icon.is-image { background: transparent; padding: 0; overflow: hidden; }
 .context-row-icon.is-image img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.context-row.has-icon .context-row-icon { display: inline-flex; }
+/* The chip's grey IS the hover/selected row fill, so under the pointer a monogram's square
+   vanished and its letter floated. One step lighter keeps the square (the count badge uses
+   --ds-border for the same reason). */
+.context-row:hover .context-row-icon:not(.is-emoji):not(.is-image),
+.context-row.active .context-row-icon:not(.is-emoji):not(.is-image) { background: var(--ds-border); color: inherit; }
 
 /* ── Collapsed context icon rail (#569) ───────────────────────────────────────────────────
    Dragging the rail down to --ds-rail-width collapses it to icon squares, mirroring the
@@ -2450,8 +2469,9 @@ kbd {
   justify-content: center;
   padding: 8px 0;
   gap: 0;
-  border-left-width: 0; /* the 3px active accent border would knock the square off centre */
 }
+/* Collapsed, the selected row is the blue square below; a pill beside it would crowd it. */
+#context-rail.collapsed .context-row.active::before { content: none; }
 #context-rail.collapsed .context-row-label,
 #context-rail.collapsed .context-row-count { display: none; }
 /* The count goes but the "new tab" ring (#741) stays, floated onto the icon's corner the way
@@ -2464,8 +2484,7 @@ kbd {
   z-index: 1;
 }
 
-/* Show a square for every row — chosen icon or derived glyph. */
-#context-rail.collapsed .context-row-icon { display: inline-flex; }
+#context-rail.collapsed .context-row-icon.is-emoji { font-size: 15px; }
 #context-rail.collapsed .context-row.active .context-row-icon {
   background: var(--ds-accent-blue);
   color: var(--ds-bg-primary);
@@ -2475,11 +2494,11 @@ kbd {
 #context-rail.collapsed .context-row.active .context-row-icon.is-image { background: transparent; }
 
 #context-rail.collapsed .context-add {
-  text-align: center;
+  justify-content: center;
   padding: 9px 0;
-  font-size: 0; /* hide the "+ New context" text node; ::before supplies the glyph */
 }
-#context-rail.collapsed .context-add::before { content: '+'; font-size: 18px; line-height: 1; }
+#context-rail.collapsed .context-add-label { display: none; }
+#context-rail.collapsed .context-add-plus { font-size: 18px; }
 
 /* Icon picker popover (#569) — right-click a context → Set icon…. Reuses .context-menu
    chrome (position/bg/border/z-index); adds a preset emoji grid + a free-text input. */

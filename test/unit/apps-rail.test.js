@@ -178,9 +178,7 @@ test('the rows are context-view rows, so hover/active/collapsed all come for fre
   const [row] = rowsOf(rail);
 
   assert.strictEqual(row.classList.contains('context-row'), true);
-  // .has-icon is what reveals .context-row-icon — the only thing left of a row once the rail
-  // collapses to 48px squares.
-  assert.strictEqual(row.classList.contains('has-icon'), true);
+  // The icon square is the only thing left of a row once the rail collapses to 48px squares.
   assert.ok(row.children.find(c => c.className.includes('context-row-icon')), 'a derived glyph');
   assert.strictEqual(row.dataset.appId, 'inbox');
 });
@@ -234,7 +232,7 @@ test('an app with "home": true gets its own row ABOVE the Apps header, with a ho
   const row = homeRowOf(rail);
   assert.strictEqual(labelOf(row), 'Home', 'labelled by the app, like any app row');
   assert.strictEqual(row.dataset.appId, 'dash');
-  for (const c of ['context-row', 'app-row', 'has-icon', 'home-row']) assert.ok(row.classList.contains(c), c);
+  for (const c of ['context-row', 'app-row', 'home-row']) assert.ok(row.classList.contains(c), c);
   const icon = row.children.find(c => c.classList.contains('context-row-icon'));
   assert.ok(icon.classList.contains('is-home'));
   assert.match(icon.innerHTML, /<svg/, 'a drawn house, not a derived "H"');

@@ -30,9 +30,10 @@
  *
  * Contexts can be ARCHIVED (#601) — a server-side flag that keeps everything
  * stored (dirs, icon, order) but drops the context out of the rail's main list,
- * the ⌘↑/↓ cycle, and the auto-reveal above. Archived ones live behind an
- * "Archived (N)" disclosure row just above "+ New context", and unarchive from
- * the same right-click menu. Scheduled Tasks still sees them, so a dormant
+ * the ⌘↑/↓ cycle, and the auto-reveal above. Archived ones live under an
+ * ARCHIVED header just above "+ New project", which shows only the archived
+ * project you are in until it is opened, and unarchive from the same
+ * right-click menu. Scheduled Tasks still sees them, so a dormant
  * project's tasks keep firing.
  *
  * Self-contained module following the cmd-tab-switch.js / command-palette.js
@@ -514,37 +515,42 @@ function renderRail() {
   }
   rail.appendChild(list);
 
-  // Archived section (#601) — a muted disclosure row right above "+ New context",
-  // rendered only when something is archived. Expanding lists the archived
-  // contexts with the same rows (and the same right-click menu, which offers
-  // Unarchive there), so they can be browsed and brought back.
+  // Archived section (#601) — a header like Apps and Projects, right above "+ New project",
+  // rendered only when something is archived. Open, it lists every archived context with the
+  // same rows (and the same right-click menu, which offers Unarchive there). Shut, it still
+  // lists the one you are in, if you are in one: an archived context can be the active view
+  // (picked from this section, or by the Scheduled Tasks panel), and the rail must show the
+  // row it is filtered to. Forcing the whole section open for that put 37 rows on screen.
   const archived = archivedContexts();
   if (archived.length) {
-    // Force the section open while an archived context is the ACTIVE view (it can be
-    // selected from this section, or by the Scheduled Tasks panel) — otherwise the
-    // rail would filter to a row nothing on screen shows.
-    const open = archivedOpen || archived.some(c => c.id === activeContextId);
     const toggle = document.createElement('div');
-    toggle.className = 'context-archived-toggle';
-    toggle.textContent = `${open ? '▾' : '▸'} Archived (${archived.length})`;
-    toggle.title = open ? 'Hide archived projects' : 'Show archived projects';
+    toggle.className = 'context-archived-toggle' + (archivedOpen ? ' open' : '');
+    toggle.title = archivedOpen ? 'Hide archived projects' : 'Show archived projects';
+    for (const [cls, text] of [['context-archived-label', 'Archived'], ['context-archived-count', String(archived.length)], ['context-archived-chevron', '']]) {
+      const part = document.createElement('span');
+      part.className = cls;
+      part.textContent = text;
+      toggle.appendChild(part);
+    }
+    // A disclosure toggle, not a pick: it never moves the filter, because the row you are
+    // in stays on screen either way.
     toggle.onclick = () => {
-      archivedOpen = !open;
+      archivedOpen = !archivedOpen;
       saveArchivedOpen();
-      // Collapsing while viewing an archived context would leave the filter pointing
-      // at a hidden row (and the section would just re-open) — go back to "All".
-      // A disclosure toggle, not a pick, so it moves the filter without leaving the slot.
-      if (!archivedOpen && archived.some(c => c.id === activeContextId)) applyContext(null);
-      else renderRail();
+      renderRail();
     };
     rail.appendChild(toggle);
 
-    if (open) {
+    const shown = archivedOpen ? archived : archived.filter(c => c.id === activeContextId);
+    if (shown.length) {
       const archivedList = document.createElement('div');
-      archivedList.className = 'context-list context-archived-list';
-      for (const ctx of archived) {
+      archivedList.className = 'context-list context-archived-list' + (archivedOpen ? ' open' : '');
+      for (const ctx of shown) {
         archivedList.appendChild(makeRow(ctx.id, ctx.name, projectRowSelected(ctx.id), ctx));
-        appendProjectModRows(archivedList, ctx);
+        // An archived project's mods are drawn only while you are in it: "always show" is for
+        // the projects you work in, and every archived one drawing its chips is what made the
+        // open section run on past the screen.
+        if (ctx.id === activeContextId) appendProjectModRows(archivedList, ctx);
       }
       rail.appendChild(archivedList);
     }
@@ -552,14 +558,26 @@ function renderRail() {
 
   const add = document.createElement('div');
   add.className = 'context-add';
-  add.textContent = '+ New project';
+  // The + sits in the icon column, so "New project" starts where every row's label does.
+  for (const [cls, text] of [['context-add-plus', '+'], ['context-add-label', 'New project']]) {
+    const part = document.createElement('span');
+    part.className = cls;
+    part.textContent = text;
+    add.appendChild(part);
+  }
   add.title = 'New project';  // the collapsed rail hides the label, leaving a bare "+" (#602)
   add.onclick = () => openContextEditor(null);
   rail.appendChild(add);
 
   const hint = document.createElement('div');
   hint.className = 'context-hint';
-  hint.textContent = '⌘↑/↓ switch · ⌘P hide';
+  // The rows carry no tooltip (one on every row covered the row below it), so the
+  // right-click and drag affordances are said here, once.
+  for (const text of ['Right-click edits · drag sorts', '⌘↑/↓ switch · ⌘P hide']) {
+    const line = document.createElement('div');
+    line.textContent = text;
+    hint.appendChild(line);
+  }
   rail.appendChild(hint);
 }
 
@@ -642,13 +660,11 @@ function setAlwaysShowMods(ctx, val) {
 
 function makeRow(id, name, active, ctx) {
   const row = document.createElement('div');
-  // has-icon governs whether the icon chip shows in the EXPANDED rail (only for a
-  // chosen icon — see #569; an uploaded image, #579, counts too); the collapsed icon
-  // rail always shows a chip.
-  row.className = 'context-row' + (active ? ' active' : '') + ((ctx?.icon || ctx?.iconImage) ? ' has-icon' : '');
+  row.className = 'context-row' + (active ? ' active' : '');
   projectRows.set(id, row);
 
-  // Icon square (#569/#579) — see applyContextIcon for the image/emoji/glyph chain.
+  // Icon square (#569/#579) — see applyContextIcon for the image/emoji/glyph chain. Every
+  // row shows it, a derived monogram included, so every label starts at the same x.
   const iconEl = document.createElement('span');
   iconEl.className = 'context-row-icon';
   iconEl.setAttribute('aria-hidden', 'true');
@@ -683,12 +699,12 @@ function makeRow(id, name, active, ctx) {
     // A data attribute both marks the row draggable and identifies it in the
     // reorder/drag logic. The "All" row (ctx null) gets no data attribute, so it
     // stays pinned at the top and non-draggable.
+    // No title: the rail's hint says "Right-click edits · drag sorts" once, where a
+    // tooltip on every row covered the row below it.
     row.dataset.contextId = ctx.id;
-    row.title = 'Right-click to edit · drag to reorder';
     wireRowDrag(row, ctx);
   } else {
     row.onclick = () => selectContext(id);
-    row.title = 'Right-click to add a project';
   }
   // Every row answers right-click with OUR menu, "All" included (#548). "All" is
   // a synthetic view — no id, no dirs — so its menu offers New context instead of
@@ -1607,8 +1623,8 @@ function autoSizeRail() {
   for (const s of ['Projects', 'Apps', '+ New project', 'All', ...appLabels, ...contexts.map(c => c.name)]) {
     textW = Math.max(textW, g.measureText(s || '').width);
   }
-  // Allowance: row padding (12+12) + active border (3) + icon chip + gap + a
-  // worst-case count badge + slack. Tuned by eye; auto-fit needn't be exact.
+  // Allowance: row padding (12+12) + icon chip + gap + a worst-case count badge +
+  // slack. Tuned by eye; auto-fit needn't be exact.
   let w = textW + 95;
   w = Math.max(floor, Math.min(w, window.innerWidth * 0.5));
   railWidthPx = w;
