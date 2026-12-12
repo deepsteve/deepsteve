@@ -518,9 +518,10 @@ function renderRail() {
   // Archived section (#601) — a header like Apps and Projects, right above "+ New project",
   // rendered only when something is archived. Open, it lists every archived context with the
   // same rows (and the same right-click menu, which offers Unarchive there). Shut, it still
-  // lists the one you are in, if you are in one: an archived context can be the active view
-  // (picked from this section, or by the Scheduled Tasks panel), and the rail must show the
-  // row it is filtered to. Forcing the whole section open for that put 37 rows on screen.
+  // lists every archived context that holds open tabs, and the one you are in: an archived
+  // context can be the active view (picked from this section, or by the Scheduled Tasks
+  // panel), and a tab open in one has to be reachable from its row. Forcing the whole section
+  // open for that put 37 rows on screen.
   const archived = archivedContexts();
   if (archived.length) {
     const toggle = document.createElement('div');
@@ -541,7 +542,8 @@ function renderRail() {
     };
     rail.appendChild(toggle);
 
-    const shown = archivedOpen ? archived : archived.filter(c => c.id === activeContextId);
+    const shown = archivedOpen ? archived
+      : archived.filter(c => c.id === activeContextId || contextTabCount(c) > 0);
     if (shown.length) {
       const archivedList = document.createElement('div');
       archivedList.className = 'context-list context-archived-list' + (archivedOpen ? ' open' : '');

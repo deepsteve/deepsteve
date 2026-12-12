@@ -751,6 +751,20 @@ test('shut, the Archived section shows only the archived project you are in', as
   assert.deepStrictEqual(labels(railChildren(rail, 'context-archived-list')[0]), ['Beta']);
 });
 
+// Shut, an archived project with open tabs keeps its row too: those tabs are reachable only
+// from it. Only the archived projects with nothing open fold away.
+test('shut, the Archived section shows every archived project that has open tabs', async () => {
+  const CTX_C = { id: 'ctxc', name: 'Gamma', dirs: ['/tmp/gamma'], archived: true };
+  const CTX_D = { id: 'ctxd', name: 'Delta', dirs: ['/tmp/delta'], archived: true };
+  const { mod, toggle, rail } = await setup({ contexts: [CTX_A, ARCHIVED_B, CTX_C, CTX_D], tabs: { t1: '/repo/b', t2: '/tmp/delta/x' } });
+  toggle.listeners.click();
+  mod.setActiveContext('ctxa');
+
+  const [list] = railChildren(rail, 'context-archived-list');
+  assert.deepStrictEqual(list.children.map(r => r.children[1]?.textContent), ['Beta', 'Delta'], 'Gamma has no tabs');
+  assert.strictEqual(list.className.split(' ').includes('open'), false);
+});
+
 test('rows carry no tooltip; the hint says right-click and drag once', async () => {
   const { toggle, rail } = await setup({ contexts: [CTX_A] });
   toggle.listeners.click();
