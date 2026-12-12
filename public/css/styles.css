@@ -2250,9 +2250,9 @@ kbd {
 .context-row { position: relative; display: flex; align-items: center; gap: 6px; padding: 7px 12px; cursor: pointer; color: var(--ds-text-secondary); font-size: 13px; border-radius: calc(var(--ds-context-radius) / 2); }
 .context-row:hover { background: var(--ds-bg-tertiary); color: var(--ds-text-primary); }
 .context-row.active { color: var(--ds-text-bright); background: var(--ds-bg-tertiary); }
-/* The selected mark is a short pill inside the row. It used to be a 3px border-left, which a
-   rounded row bends around its corners and which shifted the row's content 3px right. */
-.context-row.active::before { content: ''; position: absolute; left: 2px; top: 50%; height: 14px; margin-top: -7px; width: 3px; border-radius: 2px; background: var(--ds-accent-blue); }
+/* A selected row is marked by its fill alone. The one exception is an archived project you are
+   in: it sits under ARCHIVED, apart from the live projects, so it also gets a short blue pill
+   inside the row (below, with the Archived section). */
 .context-row:active { background: var(--ds-border); }  /* after .context-row.active: equal specificity, source order lets the press show on the selected row too */
 .context-row-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Drag-to-reorder (#532): dim the row being dragged; the real DOM row moves
@@ -2325,8 +2325,6 @@ kbd {
   gap: 0;
   justify-content: center;
 }
-/* A chip is marked by the outline below, not the selected pill, which would sit off its centre. */
-.project-mod-flow .context-row.project-mod-row.active::before { content: none; }
 /* The whole point of the mode. Hidden, not removed — see the note above. */
 .project-mod-flow .context-row-label { display: none; }
 .project-mod-flow .context-row-icon { width: 22px; height: 22px; font-size: 11px; }
@@ -2386,6 +2384,7 @@ kbd {
 .context-archived-chevron { margin-left: auto; margin-right: 2px; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.15s; }
 .context-archived-toggle.open .context-archived-chevron { transform: rotate(45deg); }
 .context-archived-list { padding-top: 0; }
+.context-archived-list > .context-row.active:not(.project-mod-row)::before { content: ''; position: absolute; left: 2px; top: 50%; height: 14px; margin-top: -7px; width: 3px; border-radius: 2px; background: var(--ds-accent-blue); }
 /* Open, the archived projects read as a tier below the live ones: each row dimmed but the one
    you are in. */
 .context-archived-list.open > .context-row:not(.project-mod-row):not(.active):not(:hover) { opacity: 0.6; }
@@ -2465,8 +2464,6 @@ kbd {
   padding: 8px 0;
   gap: 0;
 }
-/* Collapsed, the selected row is the blue square below; a pill beside it would crowd it. */
-#context-rail.collapsed .context-row.active::before { content: none; }
 #context-rail.collapsed .context-row-label,
 #context-rail.collapsed .context-row-count { display: none; }
 /* The count goes but the "new tab" ring (#741) stays, floated onto the icon's corner the way
