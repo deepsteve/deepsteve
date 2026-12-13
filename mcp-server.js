@@ -30,17 +30,49 @@ function isMcpReady() {
   return mcpReady;
 }
 
+// Both SDKs' default cap on a POST body.
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+
 /**
  * Initialize MCP server with Streamable HTTP transport.
- * Dynamically imports the ESM-only @modelcontextprotocol/sdk,
- * scans mods for tools.js files, and mounts routes on the Express app.
+ * Scans mods for tools.js files and mounts /mcp on the Express app, serving every protocol
+ * revision a client may speak:
+ *
+ * - 2026-07-28 (the current spec) has no initialize handshake and no protocol sessions: each
+ *   request carries its own version and client capabilities. Only the v2 SDK
+ *   (@modelcontextprotocol/server) speaks it. Claude Code speaks it.
+ * - 2025-era revisions open with `initialize` and hold an Mcp-Session-Id plus a GET
+ *   notification stream. The v1 SDK (@modelcontextprotocol/sdk) keeps serving those exactly as
+ *   before, session keepalive pings included; Codex and older Claude Code land here.
+ *
+ * Each POST is classified by the v2 SDK's own isLegacyRequest(), the code its handler runs to
+ * make that decision, so the router can never disagree with it. The tool set is one list
+ * registered on both.
  */
 async function initMCP(context) {
   const { app, security, broadcast, log, MODS_DIR } = context;
 
-  // Dynamic import of ESM-only SDK
+  // v1, for 2025-era clients.
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
   const { StreamableHTTPServerTransport } = await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+  // v2, for 2026-07-28. Never fatal: restart.sh restarts on the previous node_modules when
+  // its npm install fails, and a throw here would take every mod's tools and REST routes
+  // with it. Without v2, /mcp serves 2025-era clients only, which every client still speaks.
+  // `mcpLoadV2` exists for test/unit/mcp-protocol-eras.test.js.
+  const loadV2 = context.mcpLoadV2
+    || (() => Promise.all([import('@modelcontextprotocol/server'), import('@modelcontextprotocol/node')]));
+  let v2 = null;
+  let toNodeHandler;
+  let toWebRequest;
+  try {
+    let node;
+    [v2, node] = await loadV2();
+    ({ toNodeHandler, toWebRequest } = node);
+  } catch (e) {
+    v2 = null;
+    log(`MCP: WARNING the v2 SDK did not load (${e.message}), so /mcp serves 2025-era clients only`);
+  }
+  const { z } = require('zod');
 
   // Collect tool definitions from mods that have a tools.js file
   const modTools = {};  // { toolName: { description, schema, handler } }
@@ -96,7 +128,8 @@ async function initMCP(context) {
     log('MCP: no mod tools found, MCP endpoint will have no tools');
   }
 
-  // Session management: one McpServer+transport per MCP session
+  // 2025-era session management (v1): one McpServer+transport per Mcp-Session-Id.
+  // 2026-07-28 has no sessions, so none of this, keepalive included, applies to it.
   const sessions = new Map(); // sessionId → { server, transport, keepalive, pingFailures }
 
   // Claude Code puts a read timeout on the GET notification stream (358s measured on 2.1.283:
@@ -158,14 +191,136 @@ async function initMCP(context) {
     return { server, transport };
   }
 
-  // POST /mcp — main MCP endpoint
+  // ── 2026-07-28 ──────────────────────────────────────────────────────────────────────────
+  // null when the v2 SDK is missing or will not take the tool set; /mcp then serves 2025-era
+  // clients only, exactly as before 2026-07-28 support existed.
+  const serveModern = v2 ? buildModernHandler() : null;
+
+  function buildModernHandler() {
+    try {
+      const handler = modernHandler();
+      log('MCP: serving protocol 2026-07-28 and 2025-era clients');
+      return handler;
+    } catch (e) {
+      log(`MCP: WARNING 2026-07-28 serving failed to start (${e.message}), so /mcp serves 2025-era clients only`);
+      return null;
+    }
+  }
+
+  function modernHandler() {
+    // createMcpHandler builds a fresh server per HTTP request, so the schemas are wrapped once
+    // here rather than on every call. Mods declare zod raw shapes, which v1 wrapped implicitly.
+    const modernTools = Object.entries(modTools).map(([name, def]) => ({
+      name,
+      handler: def.handler,
+      config: {
+        description: def.description,
+        inputSchema: def.schema && typeof def.schema.safeParse === 'function' ? def.schema : z.object(def.schema || {}),
+      },
+    }));
+
+    // Every handler was written against v1's `extra` and reads two things from it: the caller's
+    // `?shellId=` (requestInfo.url, via project-scope.js) and the cancel signal. Give it that
+    // shape rather than teaching every mod a second one.
+    function v1Extra(ctx) {
+      const req = ctx.http && ctx.http.req;
+      return {
+        signal: ctx.mcpReq.signal,
+        requestInfo: req ? { url: new URL(req.url), headers: Object.fromEntries(req.headers.entries()) } : undefined,
+      };
+    }
+
+    function createModernServer() {
+      const server = new v2.McpServer({ name: 'deepsteve', version: '1.0.0' });
+      for (const t of modernTools) {
+        server.registerTool(t.name, t.config, (args, ctx) => t.handler(args, v1Extra(ctx)));
+      }
+      return server;
+    }
+
+    // Built once here so a tool the v2 SDK refuses fails at boot, not on every request.
+    createModernServer();
+
+    const reportError = (e) => log(`MCP: ${e && e.message ? e.message : e}`);
+    const modern = v2.createMcpHandler(createModernServer, {
+      // The router below sends 2025-era traffic to v1, so this handler never serves it.
+      legacy: 'reject',
+      // Always stream. A held call (await_decision, acquire_lock) emits nothing until a person
+      // acts, and under 'auto' that response would stay a silent JSON body for as long as they
+      // take. As SSE it carries a keepalive comment every 15s.
+      responseMode: 'sse',
+      onerror: reportError,
+      logger: { warn: (...a) => log('MCP:', ...a) },
+    });
+    return toNodeHandler(modern, { onerror: reportError });
+  }
+
+  // createMcpHandler checks neither Host nor Origin. v1's transport does (dnsProtect above),
+  // so check the same lists with the same exact matching, and both eras refuse alike.
+  function rebindingRejection(req) {
+    if (!security) return null;
+    const host = req.headers.host;
+    if (!host || !security.mcpAllowedHosts.includes(host)) return `Invalid Host header: ${host}`;
+    const origin = req.headers.origin;
+    if (origin && !security.allowedOrigins.has(origin)) return `Invalid Origin header: ${origin}`;
+    return null;
+  }
+
+  function sendJsonRpcError(res, status, code, message) {
+    res.status(status).json({ jsonrpc: '2.0', error: { code, message }, id: null });
+  }
+
+  // server.js leaves /mcp unparsed, because the SDKs read their own bodies. Classifying a
+  // request needs its body, so it is read once here and handed to whichever SDK serves it.
+  // An app that already parsed it (the unit tests use express.json()) is taken at its word.
+  async function readJsonBody(req) {
+    if (req.body !== undefined) return { body: req.body };
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) return { tooLarge: true };
+      chunks.push(chunk);
+    }
+    try {
+      return { body: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
+    } catch {
+      return { invalid: true };
+    }
+  }
+
+  // POST /mcp — main MCP endpoint, both eras
   app.post('/mcp', async (req, res) => {
+    try {
+      if (!serveModern) return await serveLegacyPost(req, res, req.body);
+      // A non-JSON POST goes to v1 unread, which refuses it with the 415 it always has.
+      if (!v2.isJsonContentType(req.headers['content-type'])) return await serveLegacyPost(req, res, undefined);
+      const read = await readJsonBody(req);
+      if (read.tooLarge) return sendJsonRpcError(res, 413, -32000, `Request body exceeds ${MAX_BODY_BYTES} bytes`);
+      if (read.invalid) return sendJsonRpcError(res, 400, -32700, 'Parse error: Invalid JSON');
+      if (await v2.isLegacyRequest(await toWebRequest(req, read.body), read.body)) {
+        return await serveLegacyPost(req, res, read.body);
+      }
+      const rejected = rebindingRejection(req);
+      if (rejected) {
+        log(`MCP: ${rejected}`);
+        return sendJsonRpcError(res, 403, -32000, rejected);
+      }
+      await serveModern(req, res, read.body);
+    } catch (e) {
+      log(`MCP: POST failed: ${e && e.stack ? e.stack : e}`);
+      if (!res.headersSent) sendJsonRpcError(res, 500, -32603, 'Internal error');
+    }
+  });
+
+  // ── 2025-era ────────────────────────────────────────────────────────────────────────────
+  async function serveLegacyPost(req, res, body) {
     const sessionId = req.headers['mcp-session-id'];
 
     if (sessionId && sessions.has(sessionId)) {
       // Existing session — route to its transport
       const { transport } = sessions.get(sessionId);
-      await transport.handleRequest(req, res, req.body);
+      await transport.handleRequest(req, res, body);
       return;
     }
 
@@ -186,14 +341,17 @@ async function initMCP(context) {
       return origSetHeader(name, value);
     };
 
-    await transport.handleRequest(req, res, req.body);
+    await transport.handleRequest(req, res, body);
 
     if (capturedSessionId) {
       sessions.set(capturedSessionId, { server, transport });
       scheduleKeepalive(capturedSessionId);
       log(`MCP: new session ${capturedSessionId}`);
     }
-  });
+  }
+
+  // GET and DELETE exist only in the 2025 era: 2026-07-28 has no notification stream and no
+  // session to end.
 
   // GET /mcp — SSE stream for server→client notifications
   app.get('/mcp', async (req, res) => {

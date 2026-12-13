@@ -60,12 +60,17 @@
     "qs": "^6.16.1"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/sdk": "^1.32.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@xterm/headless": "6.0.0",
     "express": "^4.22.2",
     "node-pty": "^1.0.0",
     "selfsigned": "^5.0.0",
     "ws": "^8.20.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0"
   }
 }

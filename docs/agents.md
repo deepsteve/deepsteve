@@ -139,6 +139,19 @@ state. See [frontend.md](frontend.md) for the pane and `GET /api/shells/:id/tran
 mode `0600` and passed as a *path* — never inline, or the bearer token would be visible
 in `ps` to every local user.
 
+**Protocol eras.** `/mcp` serves MCP 2026-07-28 and the 2025-era revisions from one endpoint
+and one tool list. 2026-07-28 has no `initialize` handshake, no `Mcp-Session-Id` and no GET
+stream: every request carries its own version, and Claude Code (2.1.346 measured) picks it
+by probing with `server/discover`. Only the v2 SDK (`@modelcontextprotocol/server`) speaks
+it. Codex and older Claude Code still open with `initialize`, and the v1 SDK keeps serving
+them, sessions and keepalive pings included. `mcp-server.js` routes each POST with the v2
+SDK's own `isLegacyRequest()`, so the router cannot disagree with the SDK about which era a
+request is in. A client remembers which era a server spoke when it connected, so a session
+that connected before 2026-07-28 support was deployed stays on 2025 until it is respawned.
+Handlers still receive v1's `extra` shape (`requestInfo.url`, `signal`) in both eras. If the
+v2 packages fail to load, for example after a failed `npm install` on deploy, `/mcp` logs a
+warning and serves 2025-era clients only.
+
 A tool call that waits on a person (`await_decision`, `acquire_lock`) runs into three
 Claude Code limits, all measured on 2.1.283 (#716):
 - **5-minute idle cutoff.** A call that has sent nothing for 5 minutes is abandoned, with
@@ -147,7 +160,10 @@ Claude Code limits, all measured on 2.1.283 (#716):
 - **Notification-stream timeout.** The GET stream carrying server→client notifications
   gets a read timeout (358s measured). When it fires, Claude Code declares every call
   still running on that server lost 90s later. `mcp-server.js` pings each session every
-  60s so the stream is never quiet.
+  60s so the stream is never quiet. That is the 2025 era. Under 2026-07-28 there are no
+  sessions to ping. Every response and the `subscriptions/listen` stream are SSE carrying a
+  keepalive comment every 15s. A 7-minute held call on 2.1.346 completed with its one listen
+  stream never reopened.
 - **Background move.** After 120s a still-running call is moved to the background: the
   model gets a placeholder result, the turn can end, and the real result arrives later
   as a task notification that wakes an idle session. Esc sends `notifications/cancelled`,
