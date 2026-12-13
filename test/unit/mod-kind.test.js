@@ -52,7 +52,7 @@ test('every shipped manifest lands in exactly one section', () => {
     'Fullscreen holds only the non-game fullscreen mods — a game belongs under Games');
   assert.deepStrictEqual((buckets.tab || []).sort(), ['baby-browser', 'steveonardo']);
   assert.deepStrictEqual((buckets.background || []).sort(),
-    ['connectome', 'deepsteve-core', 'display-tab', 'github-webhooks', 'project-mods', 'session-lifecycle'],
+    ['capabilities', 'connectome', 'deepsteve-core', 'display-tab', 'github-webhooks', 'project-mods', 'session-lifecycle'],
     'Background is the tools-only mods: no entry, so no UI to put anywhere else');
   assert.strictEqual(buckets.panel.length, 9);
   assert.strictEqual(buckets.game.length, 6);

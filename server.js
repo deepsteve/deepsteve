@@ -18,6 +18,7 @@ const { watchClaudeProcess } = require('./claude-process');
 const { createResumeHintScanner } = require('./resume-hint');
 const { formatLogTimestamp, createLogRotator, defaultLogPaths } = require('./logging');
 const { findGitRoot } = require('./git-root');
+const { createCapabilities } = require('./capabilities');
 const { modKind } = require('./mod-kind');
 const { isValidReleaseTag, installShUrl, safeReleaseUrl } = require('./release-check');
 const { nodeVersionWarnings, affectingAdvisories, describeAdvisory } = require('./node-advisories');
@@ -864,6 +865,11 @@ const SETTINGS_SCHEMA = [
   { name: 'preventSleepWhileActive',    type: 'boolean', default: true, broadcast: false },
   { name: 'displayTabAudioIndicator',   type: 'boolean', default: true, broadcast: false },
   { name: 'scheduledTasksEnabled',      type: 'boolean', default: true },
+  // Shared components (docs/capabilities.md): whether the reconciler creates and switches the
+  // scheduled tasks the component grid calls for on its own, hourly. Off by default — with it
+  // off the grid still shows every gap, and reconcile_components applies one deliberately.
+  // Read live by mods/capabilities, so a change applies with no restart.
+  { name: 'componentsAutoReconcile',    type: 'boolean', default: false },
   // GitHub Webhooks (mods/github-webhooks/). Server-side, so they are real settings rather
   // than the mod's per-browser toggle — the same reason scheduledTasksEnabled exists. Read
   // live by the mod on every tick, so a change applies with no restart.
@@ -4045,6 +4051,15 @@ loadContexts();
 // contexts.json exists, so one call here is what covers the loaded, migrated and
 // nothing-on-disk paths alike.
 seedDeepsteveContext();
+
+// Capabilities and shared components (docs/capabilities.md). Created here, before initMCP,
+// so every mod's init() finds `context.capabilities` whatever order mods load in: detector
+// and component mods register into it, and the scheduled-tasks mod attaches its task store.
+// It reads `contexts` live, and rescans when a project's folders change.
+const capabilities = createCapabilities({
+  getContexts: () => contexts, findGitRoot, log,
+  stateFile: path.join(DS_DIR, 'components-state.json'),
+});
 
 function broadcastContexts() {
   const msg = JSON.stringify({ type: 'contexts', contexts });
@@ -9588,7 +9603,7 @@ function broadcastToWindow(windowId, msg) {
 // assigns unconditionally, and nothing here awaits the first call). The chat pane's
 // transcript reader was therefore dead from the day it shipped, silently falling back
 // to the inbox_say store. Adding a ctx field means editing this line, never copying it.
-initMCP({ app, security, shells, wss, broadcast, broadcastToWindow, log, MODS_DIR, closeSession, tombstoneSession, handleShellGone, spawnSession, sessionEnv, getSpawnArgs, mcpConfigArgs, getAgentConfig, resolveConfigDir, validateModel, validateEffort, wireShellOutput, watchClaudeSessionDir, unwatchClaudeSessionDir, resolveForkParentSession, transcriptPath, saveState, validateWorktree, ensureWorktree, sessionPaths, submitToShell, fetchIssueFromGitHub, deliverPromptWhenReady, startIssueSession, reloadClients, pendingOpens, deliverToWindow, noteSpawnDelivery, settings, isShuttingDown: () => shuttingDown, displayTabs, setDisplayTab, deleteDisplayTab, isDisplayTabLocked, setDisplayTabLocked, screenshots, setScreenshot, deleteScreenshot, getScreenshotPath, getDefaultEngine, getForegroundCommand, sessionLog, emitSessionOpen, getContexts: () => contexts, claudeLogins: claudeLoginsForMods, pathInside, getSavedSession: (id) => savedState[id] || null, links, linkUrl: links.urlFor, spawnAgentSession, stripEscapeSequences, readTerminalScreen, sessionInputState, setMergeBlock, recordMergeAttempt, maybeInheritRemoteControl, requestMetaControlsConsent, registerRestartBlocker, registerSubmitKeyObserver, registerDisplayTabHooks, armSessionAutoClose, issueReviewEnabled, logRcWrite }).catch(e => log('MCP init failed:', e.message));
+initMCP({ app, security, shells, wss, broadcast, broadcastToWindow, log, MODS_DIR, closeSession, tombstoneSession, handleShellGone, spawnSession, sessionEnv, getSpawnArgs, mcpConfigArgs, getAgentConfig, resolveConfigDir, validateModel, validateEffort, wireShellOutput, watchClaudeSessionDir, unwatchClaudeSessionDir, resolveForkParentSession, transcriptPath, saveState, validateWorktree, ensureWorktree, sessionPaths, submitToShell, fetchIssueFromGitHub, deliverPromptWhenReady, startIssueSession, reloadClients, pendingOpens, deliverToWindow, noteSpawnDelivery, settings, isShuttingDown: () => shuttingDown, displayTabs, setDisplayTab, deleteDisplayTab, isDisplayTabLocked, setDisplayTabLocked, screenshots, setScreenshot, deleteScreenshot, getScreenshotPath, getDefaultEngine, getForegroundCommand, sessionLog, emitSessionOpen, getContexts: () => contexts, capabilities, claudeLogins: claudeLoginsForMods, pathInside, getSavedSession: (id) => savedState[id] || null, links, linkUrl: links.urlFor, spawnAgentSession, stripEscapeSequences, readTerminalScreen, sessionInputState, setMergeBlock, recordMergeAttempt, maybeInheritRemoteControl, requestMetaControlsConsent, registerRestartBlocker, registerSubmitKeyObserver, registerDisplayTabHooks, armSessionAutoClose, issueReviewEnabled, logRcWrite }).catch(e => log('MCP init failed:', e.message));
 
 // Watch themes directory for changes and broadcast to clients
 let themeWatchDebounce = null;

@@ -201,6 +201,24 @@ function projectScheduledContextPath(repoRoot) {
 }
 
 /**
+ * A REPO's declared capabilities: `.deepsteve/product.json`, `{ "capabilities": {...} }`.
+ * What a product is and what may be declared is capabilities.js's business (see
+ * docs/capabilities.md); this only says where it is, rooted at the repo for the same reason
+ * as projectModsDir() — it travels with the checkout, and DEEPSTEVE_HOME must never move it.
+ */
+function projectProductPath(repoRoot) {
+  return path.join(repoRoot, DEFAULT_STATE_DIRNAME, 'product.json');
+}
+
+/**
+ * Where a REPO keeps its per-component customizations: one `<componentId>/` directory per
+ * shared component, holding `config.json` and any hook scripts or ejected copy it names.
+ */
+function projectComponentsDir(repoRoot) {
+  return path.join(repoRoot, DEFAULT_STATE_DIRNAME, 'components');
+}
+
+/**
  * The home whose AGENT-CONFIG dirs (~/.claude, ~/.agents) this daemon manages (#641).
  *
  * Derived from stateDir(), never from os.homedir(). With no override the two are the
@@ -295,6 +313,6 @@ function logDir({ platform = process.platform, env = process.env, homedir = os.h
 
 module.exports = {
   expandTilde, spawnCwdProblem, assertSpawnCwd,
-  stateDir, statePath, projectModsDir, projectViewsDir, globalViewsDir, projectPipelinePath, projectScheduledContextPath, agentHomeDir, tmuxSocketPath, defaultTmuxSocketPath, logDir,
+  stateDir, statePath, projectModsDir, projectViewsDir, globalViewsDir, projectPipelinePath, projectScheduledContextPath, projectProductPath, projectComponentsDir, agentHomeDir, tmuxSocketPath, defaultTmuxSocketPath, logDir,
   DEFAULT_STATE_DIRNAME,
 };

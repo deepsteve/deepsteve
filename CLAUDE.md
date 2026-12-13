@@ -80,6 +80,7 @@ line below is a trigger: if you are about to do that thing, read that page first
 | [docs/terminal-engines.md](docs/terminal-engines.md) | changing anything about tmux, node-pty, engine selection, session durability, socket ownership, or startup reattach |
 | [docs/sessions.md](docs/sessions.md) | changing session persistence, tombstones, the restore surface, prompt delivery/submission, the waiting classifier, sleep handling, or worktree/merge behavior |
 | [docs/scheduled-tasks.md](docs/scheduled-tasks.md) | touching `mods/scheduled-tasks/`, or assuming an unattended run behaves like an interactive tab |
+| [docs/capabilities.md](docs/capabilities.md) | touching `capabilities.js` or `mods/capabilities/`, registering a detector or a shared component, or changing what the reconciler may switch on or off |
 | [docs/testing.md](docs/testing.md) | adding a suite, a daemon fixture, or anything that runs tmux from a test |
 | [docs/platform.md](docs/platform.md) | touching `service.sh`, the launchd plist / systemd unit, `paths.js`, `bin-path.js`, auth, HTTPS, or the npm package (`bin/deepsteve.js`, `package.json`'s `files`) |
 | [docs/remote.md](docs/remote.md) | reaching a deepsteve on another machine, or changing what `--bind`, a tunnel, or the listen port implies for auth |

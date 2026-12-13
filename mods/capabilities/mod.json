@@ -1,0 +1,7 @@
+{
+  "name": "Capabilities",
+  "version": "0.1.0",
+  "minDeepsteveVersion": "0.27.0",
+  "description": "What each project is (an App Store app, a Quest app, live, archived…) and which shared components run for it. Mods register the detectors and the components; this answers the grid over MCP and REST, and keeps one scheduled task per component per project. See docs/capabilities.md.",
+  "enabledByDefault": true
+}

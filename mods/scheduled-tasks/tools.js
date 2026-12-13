@@ -493,13 +493,18 @@ function contextSection(context) {
  *             which is the safe direction.
  *   iso       { path, branch, repoRoot } when the run is in a per-run worktree (#565).
  *   context   readProjectContext()'s result, or null (#708).
+ *   component capabilities.briefForTask()'s { text } for a shared component's task, or null.
  *
- * Order: prefix → worktree → worktree-mcp → project context → `Your task:`. The task prompt
+ * Order: prefix → worktree → worktree-mcp → project context → `Your task:` → the component
+ * brief, if any, right after the task's own prompt. The task prompt
  * and the project context are appended AFTER rendering, so a `{{x}}` in either stays
  * literal. A run that gets no fragment and no context receives exactly `task.prompt`, as
  * every non-MCP run always has.
  */
-function scheduledRunPrompt(task, { mcpWired, iso = null, context = null } = {}) {
+function scheduledRunPrompt(task, { mcpWired, iso = null, context = null, component = null } = {}) {
+  // A shared component's brief goes straight after the task's own one-line prompt, as part
+  // of the task, and like the prompt it is appended after rendering, so a `{{x}}` stays literal.
+  const body = component && component.text ? `${task.prompt}\n\n${component.text}` : task.prompt;
   const vars = {
     title: task.title, taskId: task.id,
     worktreePath: iso ? iso.path : '', branch: iso ? iso.branch : '', repoRoot: iso ? iso.repoRoot : '',
@@ -510,8 +515,8 @@ function scheduledRunPrompt(task, { mcpWired, iso = null, context = null } = {})
   if (iso && mcpWired) fragments.push(FRAGMENTS.worktreeMcp);
   const parts = fragments.map(f => renderFragment(f, vars));
   if (context && context.text) parts.push(contextSection(context));
-  if (!parts.length) return task.prompt;
-  return `${parts.join('\n\n')}\n\nYour task:\n${task.prompt}`;
+  if (!parts.length) return body;
+  return `${parts.join('\n\n')}\n\nYour task:\n${body}`;
 }
 
 // --- Project context: <repoRoot>/.deepsteve/scheduled/CONTEXT.md (#708) ----
@@ -655,8 +660,16 @@ function runTask(task, reason, { foreground = false } = {}) {
   // would abandon every other task due in that tick AND skip the `if (changed)`
   // save — so the task would re-fire and re-throw every tick, forever.
   const cwdProblem = task.project ? spawnCwdProblem(task.project) : null;
-  if (cwdProblem) {
-    log_(`"${task.title}" (${task.id}) NOT run — ${cwdProblem.message}`);
+  // A shared component's task (docs/capabilities.md) stores a one-line prompt; what the run
+  // does is the component's current brief, built now. A brief that can't be built (the
+  // component's mod didn't load, the project is gone) is refused the same way as a missing
+  // folder: a thin prompt alone would send an unattended agent off with nothing to do.
+  const component = ctx.capabilities ? ctx.capabilities.briefForTask(task) : null;
+  const refusal = cwdProblem ? cwdProblem.message
+    : component && component.error ? `shared component "${component.component}" could not be briefed: ${component.error}`
+    : null;
+  if (refusal) {
+    log_(`"${task.title}" (${task.id}) NOT run — ${refusal}`);
     task.runs = task.runs || [];
     // A terminal row ('ended' is outside ACTIVE_STATUSES), so the timeout sweep skips
     // it and the panel can answer "why didn't my task run". sessionId stays null:
@@ -665,13 +678,13 @@ function runTask(task, reason, { foreground = false } = {}) {
     task.lastRun = at;
     task.runs.unshift({
       startedAt: at, sessionId: null, status: 'ended', endedAt: at, agentStartedAt: null,
-      success: false, summary: cwdProblem.message, worktree: null,
+      success: false, summary: refusal, worktree: null,
       model: null, effort: null, configDir: null, context: null,
     });
     trimRuns(task);
-    // Retire a one-shot in place rather than retrying a directory that is gone —
+    // Retire a one-shot in place rather than retrying a run that cannot start —
     // tick()'s `task.once && task.firedAt` guard does the rest. Recurring tasks keep
-    // their normal schedule, in case the directory comes back.
+    // their normal schedule, in case the directory (or the component) comes back.
     if (task.once) task.firedAt = at;
     // Persist here: we return null, and runCatchUp() only sets `changed` when a run
     // actually started, so otherwise neither the row nor firedAt would survive.
@@ -717,7 +730,7 @@ function runTask(task, reason, { foreground = false } = {}) {
   const engineType = sessionEngine.constructor.name === 'TmuxEngine' ? 'tmux' : 'node-pty';
   const name = `⏰ ${task.title}`;
 
-  log(`[scheduled] running "${task.title}" (${task.id}) id=${id} agent=${agentType} model=${model || 'default'} effort=${effort || 'default'} profile=${task.configProfile || 'none'} engine=${engineType} cwd=${cwd} worktree=${worktree || 'none'} allowedTools=${allowedTools ? 'contract' : 'none'} context=${projectContext ? projectContext.sha.slice(0, 7) : 'none'} reason=${reason}`);
+  log(`[scheduled] running "${task.title}" (${task.id}) id=${id} agent=${agentType} model=${model || 'default'} effort=${effort || 'default'} profile=${task.configProfile || 'none'} engine=${engineType} cwd=${cwd} worktree=${worktree || 'none'} allowedTools=${allowedTools ? 'contract' : 'none'} context=${projectContext ? projectContext.sha.slice(0, 7) : 'none'}${component ? ` component=${component.component}/${component.product}@${component.sha.slice(0, 7)}` : ''} reason=${reason}`);
   spawnSession(sessionEngine, id, agentType, spawnArgs, cwd, {
     cols: 120, rows: 40, env: sessionEnv(id, { name, windowId: null, cwd, agentType, worktree, codexHomeId, configDir }),
   });
@@ -750,7 +763,7 @@ function runTask(task, reason, { foreground = false } = {}) {
       path: path.join(cwd, '.claude', 'worktrees', worktree),
       branch: `worktree-${worktree}`, repoRoot: cwd,
     } : null;
-    deliverPromptWhenReady(id, scheduledRunPrompt(task, { mcpWired, iso, context: projectContext }),
+    deliverPromptWhenReady(id, scheduledRunPrompt(task, { mcpWired, iso, context: projectContext, component }),
       { retryCodexEnter: agentType === 'codex' });
   }
   if (agentConfig.supportsSessionWatch) watchClaudeSessionDir(id);
@@ -793,7 +806,9 @@ function runTask(task, reason, { foreground = false } = {}) {
   // `context` (#708) says which CONTEXT.md this run was given: its path and git blob id,
   // or null when none was used (absent, oversized, or a project-less task).
   const context = projectContext ? { path: projectContext.path, sha: projectContext.sha } : null;
-  task.runs.unshift({ startedAt: now, sessionId: id, status: 'queued', endedAt: null, agentStartedAt: null, success: null, summary: null, worktree, model, effort, configDir, context });
+  // Which shared-component brief this run was handed (docs/capabilities.md), or absent.
+  const componentRow = component ? { component: { id: component.component, product: component.product, sha: component.sha } } : {};
+  task.runs.unshift({ startedAt: now, sessionId: id, status: 'queued', endedAt: null, agentStartedAt: null, success: null, summary: null, worktree, model, effort, configDir, context, ...componentRow });
   trimRuns(task);
   saveTasks();
   broadcastTasks();
@@ -1546,6 +1561,19 @@ function init(context) {
   for (const line of migrationLog.splice(0)) log_(line);
   startScheduler();
   if (ctx.registerRestartBlocker) ctx.registerRestartBlocker(unattendedRunInFlight);
+  // The shared-component reconciler (docs/capabilities.md) keeps its tasks through these three
+  // calls, so its tasks get the same validation, change log and broadcasts as any other.
+  if (ctx.capabilities) {
+    ctx.capabilities.attachTaskStore({
+      list: () => liveTasks(),
+      create: (fields) => createTask(fields),
+      update: (id, fields, opts) => {
+        const t = updateTask(id, fields, opts);
+        if (!t) throw new Error(`task ${id} no longer exists`);
+        return t;
+      },
+    });
+  }
 
   const callerShellId = (extra) => extra?.requestInfo?.url?.searchParams?.get('shellId') || null;
   // Who is making this call, for the change log and disabledBy (#712). The session's
