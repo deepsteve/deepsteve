@@ -11,8 +11,9 @@ product), or one task per component for a component that runs once over every pr
 matches. The **grid** shows each pair's state. That makes the gaps visible: products a
 component should run for but doesn't, and copies that have drifted.
 
-Core is the mechanism and nothing more. It ships no detectors and no components, and it knows
-only two capability names, `focus` and `ships_inside` (below). The rest comes from mods.
+Core is the mechanism and nothing more. It ships no detectors and no components, and the only
+capability name it knows is `focus` (below). Every other name is whatever a mod detects or a
+repo declares, and means whatever the components that use it say it means.
 
 | Piece | Where |
 |---|---|
@@ -25,7 +26,7 @@ only two capability names, `focus` and `ships_inside` (below). The rest comes fr
 ## Declared capabilities: `.deepsteve/product.json`
 
 ```json
-{ "capabilities": { "focus": "maintenance", "ships_inside": "Instruments", "google_play": false } }
+{ "capabilities": { "focus": "maintenance", "engine": "godot", "google_play": false } }
 ```
 
 - Any repo of the product may hold one. If two disagree, the repo that comes first in the
@@ -37,17 +38,11 @@ only two capability names, `focus` and `ships_inside` (below). The rest comes fr
   file at another file on this machine. Like everything under `.deepsteve/`, it is meant to be
   committed and is never gitignored.
 
-The two names core knows:
-
-- **`focus`** is how much attention a product gets (for example active, maintenance or
-  archived). **A `read` component may not mention `focus` in its rule**, and registration
-  throws if it does. That's how the standing rule "an archived product keeps its watches,
-  reports and checks" is enforced once, instead of trusted to every rule. Archived in the
-  projects rail is a display flag and is unrelated to `focus`.
-- **`ships_inside`** names the product another one ships inside: a project name or a repo
-  folder name. Core resolves it to the host's id (`capabilities.ships_inside.product` in the
-  grid), and reports a value that names nothing. Core skips nothing on its own account; a store
-  component that shouldn't run for a guest says `ships_inside: false` in its rule.
+The one name core knows is **`focus`**: how much attention a product gets (for example active,
+maintenance or archived). **A `read` component may not mention `focus` in its rule**, and
+registration throws if it does. That's how the standing rule "an archived product keeps its
+watches, reports and checks" is enforced once, instead of trusted to every rule. Archived in
+the projects rail is a display flag and is unrelated to `focus`.
 
 ## Per-product component config: `.deepsteve/components/<componentId>/config.json`
 
@@ -113,7 +108,7 @@ context.capabilities.registerComponent({
   id: 'store-archive', name: 'App Store archive', owner: 'my-mod',
   kind: 'read',                         // 'read': watches, reports, checks. 'work': builds, ships, changes things.
   mode: 'all-products',                 // or 'per-product' (the default)
-  requires: { app_store: true, live: true, ships_inside: false },
+  requires: { app_store: true, live: true, engine: false },
   settings: { keywords: { type: 'string[]', default: [], description: 'Search terms to rank' } },
   task: {
     cron: (p) => `${context.capabilities.stagger(p.id, 60)} 6 * * 1`,   // or a string

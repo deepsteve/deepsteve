@@ -10,10 +10,9 @@
  * pair, whether it is running, failing, paused, customized, ejected, eligible but off, or not
  * applicable.
  *
- * Core knows no product vocabulary beyond two keys: `focus` (declared; a read component may
- * never filter on it, which is how "an archived product keeps its watches" is enforced at
- * registration) and `ships_inside` (declared; resolved to the product it names). Every other
- * capability name comes from whatever mods register.
+ * Core knows no product vocabulary beyond one key: `focus` (a read component may never filter on
+ * it, which is how "an archived product keeps its watches" is enforced at registration). Every
+ * other capability name comes from whatever mods register or repos declare.
  *
  * Everything here is injected — contexts, the filesystem, git-root lookup, the task store, the
  * clock — so the whole module is unit-tested without a daemon (test/unit/capabilities.test.js).
@@ -33,7 +32,6 @@ const KINDS = new Set(['read', 'work']);
 const MODES = new Set(['per-product', 'all-products']);
 const SETTING_TYPES = new Set(['string', 'number', 'boolean', 'string[]', 'object']);
 const FOCUS = 'focus';
-const SHIPS_INSIDE = 'ships_inside';
 // The product key an all-products component's task is tagged with.
 const ALL_PRODUCTS = '*';
 // Tasks the reconciler created carry metadata.managedBy = this. Only those are ever turned
@@ -436,19 +434,6 @@ function createCapabilities({ getContexts, findGitRoot, stateFile = null, fs = n
       }
       list.push({ id: c.id, name: c.name, archived: !!c.archived, dirs: [...(c.dirs || [])], repos, capabilities: caps, denied, configs, problems });
     }
-    // Second pass: ships_inside names another product (by project name or a repo's folder name).
-    const byName = new Map();
-    for (const p of list) {
-      byName.set(p.name.toLowerCase(), p.id);
-      for (const r of p.repos) if (!byName.has(path.basename(r).toLowerCase())) byName.set(path.basename(r).toLowerCase(), p.id);
-    }
-    for (const p of list) {
-      const s = p.capabilities[SHIPS_INSIDE];
-      if (!s) continue;
-      const host = byName.get(String(s.value).toLowerCase());
-      if (host && host !== p.id) s.product = host;
-      else p.problems.push(`ships_inside "${s.value}" names no other project (use a project name or a repo folder name)`);
-    }
     for (const p of list) for (const cfg of Object.values(p.configs)) {
       if (!components.has(cfg.component)) p.problems.push(`${cfg.file} configures "${cfg.component}", which no mod has registered`);
     }
@@ -680,7 +665,6 @@ function createCapabilities({ getContexts, findGitRoot, stateFile = null, fs = n
   function summarizeCap(v) {
     const out = { value: v.value, source: v.source };
     if (v.file) out.file = v.file;
-    if (v.product) out.product = v.product;
     if (v.evidence && v.evidence.length) out.evidence = v.evidence;
     return out;
   }
@@ -931,5 +915,5 @@ function createCapabilities({ getContexts, findGitRoot, stateFile = null, fs = n
 
 module.exports = {
   createCapabilities, evaluate, describeRequires, resolveSettings, stagger,
-  FOCUS, SHIPS_INSIDE, ALL_PRODUCTS, MANAGED_BY, MAX_BRIEF_CHARS,
+  FOCUS, ALL_PRODUCTS, MANAGED_BY, MAX_BRIEF_CHARS,
 };

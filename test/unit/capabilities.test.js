@@ -184,23 +184,22 @@ test('a symlinked product.json is refused', () => {
   assert.ok(p.problems.some(x => /not a regular file/.test(x)));
 });
 
-test('ships_inside resolves to the host project, and store components skip the guest', () => {
+test('a capability core has never heard of works like any other: declared, then used in a rule', () => {
   const host = makeRepo('instruments', { 'fastlane/Fastfile': IOS });
   const guest = makeRepo('clarinet', { 'fastlane/Fastfile': IOS, '.deepsteve/product.json': { capabilities: { ships_inside: 'Instruments' } } });
-  const lost = makeRepo('lost', { '.deepsteve/product.json': { capabilities: { ships_inside: 'Nowhere' } } });
   const { caps } = setup([
     { id: 'host', name: 'Instruments', dirs: [host] },
     { id: 'guest', name: 'Clarinet', dirs: [guest] },
-    { id: 'lost', name: 'Lost', dirs: [lost] },
   ]);
   caps.registerComponent(readComponent());
   const ps = caps.products();
-  assert.strictEqual(ps.find(p => p.id === 'guest').capabilities.ships_inside.product, 'host');
-  assert.ok(ps.find(p => p.id === 'lost').problems.some(x => /names no other project/.test(x)));
+  assert.deepStrictEqual(Object.keys(ps.find(p => p.id === 'guest').capabilities.ships_inside).sort(), ['evidence', 'file', 'repo', 'source', 'value'],
+    'stored as declared, with nothing added by core');
+  assert.deepStrictEqual(ps.map(p => p.problems), [[], []]);
   const g = caps.grid();
   assert.strictEqual(cell(g, 'store-archive', 'host').state, 'eligible_off');
   assert.strictEqual(cell(g, 'store-archive', 'guest').state, 'not_applicable');
-  assert.match(cell(g, 'store-archive', 'guest').reason, /has ships_inside/);
+  assert.match(cell(g, 'store-archive', 'guest').reason, /has ships_inside \(Instruments\)/);
 });
 
 // ------------------------------------------------------------------- grid + reconcile
