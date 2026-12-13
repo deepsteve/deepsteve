@@ -456,6 +456,23 @@ test('the per-product brief carries evidence, merged settings, hooks and the ins
   assert.strictEqual(b.sha.length, 12);
 });
 
+test('a component that runs hooks itself gets them listed, not assigned', () => {
+  const a = makeRepo('selfhooks', {
+    'fastlane/Fastfile': IOS,
+    '.deepsteve/components/store-archive/config.json': { hooks: { after: 'after.sh' } },
+    '.deepsteve/components/store-archive/after.sh': '#!/bin/sh\n',
+  });
+  const { caps } = setup([{ id: 'pa', name: 'Alpha', dirs: [a] }]);
+  caps.registerComponent(readComponent({
+    mode: 'all-products', runsHooks: true, task: { cron: '0 5 * * *', cwd: a },
+    instructions: ({ products }) => `Run the script for ${products.length}.`,
+  }));
+  const text = caps.brief('store-archive').text;
+  assert.ok(text.includes(`After hook: ${path.join(a, '.deepsteve/components/store-archive/after.sh')} (the component runs it itself; don't run it separately).`), text);
+  assert.ok(!/run this project's own hook/.test(text));
+  assert.strictEqual(caps.catalog().components[0].runsHooks, true);
+});
+
 test('briefForTask: null for an ordinary task, an error for an unknown component or project', () => {
   const { caps } = setup([]);
   assert.strictEqual(caps.briefForTask({ metadata: null }), null);

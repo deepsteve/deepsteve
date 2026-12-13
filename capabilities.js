@@ -226,6 +226,9 @@ function createCapabilities({ getContexts, findGitRoot, stateFile = null, fs = n
       id, owner: def.owner ? String(def.owner) : null,
       name: String(def.name || id), description: String(def.description || ''),
       kind, mode, requires, settings, task: { ...task }, instructions: def.instructions,
+      // true: the component's own code runs each product's before/after hooks, so the brief
+      // lists them without telling the agent to run them (which would run them twice).
+      runsHooks: def.runsHooks === true,
     });
     invalidate();
     return id;
@@ -686,7 +689,7 @@ function createCapabilities({ getContexts, findGitRoot, stateFile = null, fs = n
     return {
       detectors: [...detectors.values()].map(d => ({ id: d.id, owner: d.owner, scope: d.scope, capabilities: d.capabilities, description: d.description })),
       components: [...components.values()].map(c => ({
-        id: c.id, owner: c.owner, name: c.name, description: c.description, kind: c.kind, mode: c.mode,
+        id: c.id, owner: c.owner, name: c.name, description: c.description, kind: c.kind, mode: c.mode, runsHooks: c.runsHooks,
         requires: c.requires, requiresText: describeRequires(c.requires),
         settings: c.settings,
         cron: typeof c.task.cron === 'string' ? c.task.cron : '(per product)',
@@ -861,8 +864,10 @@ function createCapabilities({ getContexts, findGitRoot, stateFile = null, fs = n
       const rel = view.hooks[when];
       if (!rel) continue;
       const cfg = p.configs[comp.id];
-      const shown = runRepo && cfg.repo === runRepo ? rel : path.join(cfg.repo, rel);
-      lines.push(`${when === 'before' ? 'Before' : 'After'} the shared step, run this project's own hook: ${shown} (from ${runRepo && cfg.repo === runRepo ? 'the repo root you are in' : cfg.repo}). If it fails, the run fails.`);
+      const local = runRepo && cfg.repo === runRepo;
+      const shown = local ? rel : path.join(cfg.repo, rel);
+      if (comp.runsHooks) lines.push(`${when === 'before' ? 'Before' : 'After'} hook: ${shown} (the component runs it itself; don't run it separately).`);
+      else lines.push(`${when === 'before' ? 'Before' : 'After'} the shared step, run this project's own hook: ${shown} (from ${local ? 'the repo root you are in' : cfg.repo}). If it fails, the run fails.`);
     }
     return { text: lines.join('\n'), view };
   }

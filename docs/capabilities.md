@@ -67,8 +67,9 @@ strongest one: `ejected`, then `hooks`, then `settings`.
 - **`settings`** are checked against the component's schema. A wrong type keeps the default,
   and an unknown key is ignored. Both are reported as problems on the cell.
 - **`hooks`** are files in this same directory that run before or after the shared step. Core
-  doesn't run them. It names them in the brief, and the agent runs them. A path that escapes
-  the directory or doesn't exist is reported and dropped.
+  doesn't run them. It names them in the brief, and the agent runs them, unless the component
+  registered with `runsHooks: true`, in which case its own code runs them and the brief only
+  lists them. A path that escapes the directory or doesn't exist is reported and dropped.
 - **`ejected: true`** means the product runs its own copy. The reconciler makes no shared task
   for it and turns off one it made before. Tag the product's own scheduled task with metadata
   `component=<id>, product=<contextId>` and the grid reports that task's health. Without the
@@ -132,6 +133,10 @@ context.capabilities.registerComponent({
   `{ product, products: [product], settings }`, and for `all-products` it gets `{ products }`.
   Each product view carries `id`, `name`, `repos`, `repo`, `capabilities`, `settings`, `hooks`
   and `configFile`.
+- **`runsHooks: true`** says the component's own code runs each product's hooks (it gets them
+  on each product view). The brief then lists the hooks without telling the agent to run them,
+  so they don't run twice.
+- Ids are lowercase letters, digits, dashes and underscores.
 - Registering an id again replaces the old registration, and the change is logged.
 
 ## The thin task, and the brief it gets at fire time
