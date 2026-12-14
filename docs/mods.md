@@ -293,6 +293,7 @@ mod under Background.
 | **Fly TikTok** | app | off | A fly brain from the connectome watches your iPhone's TikTok feed over USB and swipes — see [its README](../mods/fly-tiktok/README.md) |
 | **GitHub Webhooks** | tools-only | on | Issue sessions hear about new collaborator comments, and a project can pick up issues on its own — see [GitHub Webhooks](#github-webhooks) |
 | **Go Karts** | fullscreen | off | 3D go-kart racing with your Claude sessions |
+| **Notebook** | fullscreen | off | The active Claude tab as an engineering notebook, built from its transcript: a page per message, with Going to do, Doing and Analysis, its questions as cards, and a Next: box. Requires Inbox, whose routes answer dialogs and deliver messages |
 | **Project Notes** | app | on | A notepad of plain-text notes filed by project, most recently edited first, with pinning and a Trash; stored in `~/.deepsteve/project-notes.json` |
 | **Screenshots** | panel | off | Capture terminal screenshots as PNG |
 | **Session Info** | tools-only | on | Sessions discover their own identity and tab name |

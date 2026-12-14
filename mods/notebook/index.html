@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notebook</title>
+<style>
+  :root {
+    --f: 10px;
+    --paper: #f3f0e2;
+    --card: #fffefb;
+    --text: #2a2925;
+    --muted: #6f6b61;
+    --faint: #9a968b;
+    --hair: rgba(70, 60, 30, .12);
+    --ink: #1f2f78;
+    --desk: #2a2a2d;
+    --hand: "Bradley Hand", "Noteworthy", "Segoe Print", cursive;
+    --type: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+    --mono: "SF Mono", Menlo, Consolas, monospace;
+  }
+  html, body { margin: 0; background: var(--desk); }
+  body { overflow-x: hidden; font-family: var(--type); }
+
+  /* Page tabs: one numbered tab per round, sticking to the top while you scroll. */
+  #tabs { position: sticky; top: 0; z-index: 3; background: var(--desk); padding-top: 12px; }
+  #tabrow { margin: 0 auto; display: flex; align-items: flex-end; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  #tabrow::-webkit-scrollbar { display: none; }
+  .tab {
+    all: unset; flex: none; cursor: pointer; position: relative;
+    max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font: 500 12px/1 var(--type); color: #4a473f;
+    background: #d9d5c3; border-radius: 6px 6px 0 0;
+    padding: 9px 12px 8px;
+  }
+  .tab .num { font-weight: 700; margin-right: 6px; }
+  .tab:hover { background: #e6e2d0; }
+  .tab.on { background: var(--paper); color: var(--ink); padding-bottom: 11px; }
+  .tab:focus-visible { outline: 2px solid #8fa3ff; outline-offset: -2px; }
+  .tab.needs::after {
+    content: ""; position: absolute; top: 5px; right: 4px;
+    width: 6px; height: 6px; border-radius: 50%; background: var(--ink);
+  }
+  .tab.needs { padding-right: 16px; }
+
+  #page { position: relative; margin: 0 auto; }
+  #paper { position: absolute; inset: 0; }
+  #paper svg { display: block; filter: drop-shadow(0 6px 18px rgba(0,0,0,.45)); }
+  #content { position: absolute; }
+  .blk { position: absolute; box-sizing: border-box; }
+
+  /* The three headings are the only handwriting on the page. */
+  .h { font: 700 calc(var(--f) * 3) / calc(var(--f) * 4) var(--hand); color: var(--ink); }
+  .h > .in { position: relative; top: calc(var(--f) * .85); display: block; }
+  .w { display: inline-block; white-space: nowrap; }
+  .w > span { display: inline-block; }
+
+  .note { font-size: calc(var(--f) * 1.45); line-height: calc(var(--f) * 2); font-weight: 500; color: var(--text); }
+  .note > .in { position: relative; top: calc(var(--f) * .3); display: block; }
+  .note b { font-weight: 700; }
+  .note code, .tbl code {
+    font: 500 .88em var(--mono); color: #3b3a35;
+    background: rgba(70, 60, 30, .07); border-radius: 3px; padding: 0 .25em;
+  }
+  .note.sub { font-weight: 700; }
+  .li > .in { padding-left: calc(var(--f) * 2); }
+  .li .mark { position: absolute; left: 0; width: calc(var(--f) * 1.6); color: var(--muted); }
+  .collapsed > .in {
+    white-space: nowrap; overflow: hidden;
+    mask-image: linear-gradient(to right, #000 80%, transparent);
+    -webkit-mask-image: linear-gradient(to right, #000 80%, transparent);
+  }
+  .status { font-size: calc(var(--f) * 1.3); line-height: calc(var(--f) * 2); color: var(--faint); }
+  .status > .in { position: relative; top: calc(var(--f) * .3); display: block; }
+
+  /* What you wrote, at the head of its page. */
+  .prompt { font-size: calc(var(--f) * 1.35); line-height: calc(var(--f) * 2); color: var(--muted); cursor: pointer; }
+  .prompt > .in {
+    position: relative; top: calc(var(--f) * .3); display: block; white-space: pre-wrap;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  }
+  .prompt.open > .in { -webkit-line-clamp: unset; }
+
+  .code { font: 500 calc(var(--f) * 1.15) / calc(var(--f) * 2) var(--mono); color: #3b3a35; }
+  .code > .in {
+    position: relative; top: calc(var(--f) * .3); display: block; white-space: pre; overflow: hidden;
+    max-height: calc(var(--f) * 16);
+    mask-image: linear-gradient(to bottom, #000 80%, transparent);
+    -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent);
+  }
+
+  /* Tables in the analysis: typed rows, one grid line apart. */
+  .tbl { font-size: calc(var(--f) * 1.25); line-height: calc(var(--f) * 2); color: var(--text); }
+  .tbl table { border-collapse: collapse; width: 100%; position: relative; top: calc(var(--f) * .3); }
+  .tbl th { text-align: left; font-weight: 600; color: var(--muted); }
+  .tbl td, .tbl th { padding: 0 calc(var(--f) * .8) 0 0; vertical-align: top; }
+  .tbl td.n, .tbl th.n { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .chev {
+    all: unset; position: absolute; left: calc(var(--f) * -2.6); top: calc(var(--f) * .3);
+    width: calc(var(--f) * 1.4); height: calc(var(--f) * 1.4);
+    display: grid; place-items: center; cursor: pointer;
+    font-size: calc(var(--f) * 1.2); color: var(--muted);
+  }
+  .chev:hover { color: var(--ink); }
+  .chev:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  /* Cards: card stock lying on the page, edges on the grid. */
+  .card {
+    background: var(--card); color: var(--text);
+    border-radius: 3px;
+    box-shadow:
+      0 0 0 1px rgba(70, 60, 30, .08),
+      0 1px 2px rgba(70, 60, 30, .10),
+      0 10px 20px -12px rgba(70, 60, 30, .30);
+    padding: calc(var(--f) * 1.3) calc(var(--f) * 1.6) calc(var(--f) * 1.4);
+  }
+  .ask { font-size: calc(var(--f) * 1.5); line-height: 1.35; font-weight: 600; letter-spacing: -.005em; }
+  .why { font-size: calc(var(--f) * 1.3); line-height: 1.45; color: var(--muted); margin-top: calc(var(--f) * .35); white-space: pre-wrap; }
+  .answered .ask { color: var(--muted); font-weight: 500; }
+
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--f) * .6); margin-top: calc(var(--f) * 1.1); }
+  .card button {
+    font: 600 calc(var(--f) * 1.25) / 1 var(--type);
+    padding: calc(var(--f) * .65) calc(var(--f) * 1.1);
+    border-radius: calc(var(--f) * .35); border: 1px solid #c9c2ab;
+    background: #fff; color: #2b2a26; cursor: pointer;
+  }
+  .card button:hover { background: #f7f2e3; border-color: #b3ab92; }
+  .card button:disabled { opacity: .5; cursor: default; }
+  .card button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .card button.link {
+    border-color: transparent; background: transparent; color: var(--muted);
+    text-decoration: underline; text-decoration-color: var(--hair); text-underline-offset: 3px;
+    padding-left: .3em; padding-right: .3em;
+  }
+  .card button.link:hover { color: var(--ink); text-decoration-color: currentColor; }
+
+  .result {
+    display: flex; align-items: center; gap: calc(var(--f) * .6);
+    margin-top: calc(var(--f) * .8);
+    font-size: calc(var(--f) * 1.35); line-height: 1.3;
+  }
+  .result svg { flex: none; width: calc(var(--f) * 1.15); height: calc(var(--f) * 1.15); }
+  .value { font-weight: 600; color: var(--ink); }
+  .time { margin-left: auto; color: var(--faint); font-size: calc(var(--f) * 1.2); }
+  .sendnote { font-size: calc(var(--f) * 1.2); color: var(--faint); margin-top: calc(var(--f) * .6); }
+
+  /* Next: the one place you write to the agent. */
+  #next {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+    background: linear-gradient(to bottom, rgba(42,42,45,0), var(--desk) 30%);
+    padding: 28px 0 18px;
+  }
+  #nextrow { margin: 0 auto; display: flex; gap: 8px; align-items: center; }
+  #nextin {
+    flex: 1; min-width: 0; box-sizing: border-box;
+    font: 500 14px/1.4 var(--type); color: var(--text);
+    background: var(--card); border: 0; border-radius: 4px;
+    padding: 11px 14px; outline: none;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 6px 18px rgba(0,0,0,.35);
+  }
+  #nextin::placeholder { color: var(--faint); }
+  #nextin:focus { box-shadow: 0 0 0 2px #8fa3ff, 0 6px 18px rgba(0,0,0,.35); }
+  #nextbtn {
+    font: 600 13px/1 var(--type); color: #2b2a26; background: #d9d5c3;
+    border: 0; border-radius: 4px; padding: 12px 16px; cursor: pointer;
+  }
+  #nextbtn:hover { background: #e6e2d0; }
+  #nextnote { margin: 8px auto 0; font: 500 12px/1.3 var(--type); color: #8d8b85; min-height: 1.3em; }
+
+  #empty { color: #b9b7b0; font: 500 14px/1.5 var(--type); text-align: center; padding: 120px 20px; }
+</style>
+</head>
+<body>
+<div id="tabs"><div id="tabrow" role="tablist" aria-label="Pages"></div></div>
+<div id="page"><div id="paper"></div><div id="content"></div></div>
+<div id="empty" hidden></div>
+<form id="next" autocomplete="off">
+  <div id="nextrow">
+    <input id="nextin" placeholder="Next: write to the agent" aria-label="Write to the agent">
+    <button id="nextbtn" type="submit">Send</button>
+  </div>
+  <div id="nextnote" role="status"></div>
+</form>
+<script>
+// The page reads GET /api/notebook/:sessionId (mods/notebook/tools.js), which turns the session's
+// transcript into rounds. Writing goes through the Inbox's routes: POST /api/inbox/chat/:id for
+// the Next: box, and POST /api/inbox/items/blocked:<id>/answer to pick an option in a dialog the
+// tab is showing. Whenever anything new comes in, the newest page opens and scrolls to its bottom.
+
+const POLL_MS = 1500;
+const WORKING_STEPS = 8;   // a page still being written shows its last few steps, one per line
+
+const params = new URLSearchParams(location.search);
+let sid = params.get('session') || null;
+let bridge = null;
+
+let rounds = [];
+let sessionName = '';
+let reason = null;
+let dialog = null;         // the Inbox's row for a dialog this tab is showing, or null
+let asking = false;        // the bridge's word that the tab is showing one
+let lastKey = '';
+let viewing = 0;
+const expanded = {};       // page -> steps shown one per line
+const openPrompts = {};    // page -> prompt shown in full
+const cardNotes = {};      // card id -> words under it after a click
+let picking = false;
+
+// ---- Page geometry, in fine squares ---------------------------------------
+const SUB = 4, COLS = 14, MIN_ROWS = 12, HEAVY_COL = 7, HEAVY_ROW = 10;
+const MARGIN = 3;
+const GW = COLS * SUB, X0 = MARGIN, Y0 = MARGIN, PW = GW + 2 * MARGIN;
+const INDENT = 4;
+let F = 10;
+
+const LINES = {
+  fine:   ['#cdcabe', 0.6],
+  medium: ['#aeab9f', 1],
+  heavy:  ['#8f8c83', 1.7],
+  frame:  ['#9c998f', 1.3],
+};
+
+// ---- Heading handwriting --------------------------------------------------
+function prng(seed) {
+  return () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hash(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+function handHTML(text) {
+  const rnd = prng(hash(text));
+  const frag = document.createDocumentFragment();
+  for (const tok of text.split(/(\s+)/)) {
+    if (!tok) continue;
+    if (/^\s+$/.test(tok)) { frag.append(' '); continue; }
+    const w = document.createElement('span');
+    w.className = 'w';
+    for (const ch of tok) {
+      const s = document.createElement('span');
+      s.textContent = ch;
+      s.style.transform = `translateY(${((rnd() - .5) * .1).toFixed(3)}em) rotate(${((rnd() - .5) * 6.6).toFixed(1)}deg)`;
+      w.append(s);
+    }
+    frag.append(w);
+  }
+  return frag;
+}
+
+// ---- Paper ----------------------------------------------------------------
+function paperSVG(rows) {
+  const GH = rows * SUB, PH = GH + 2 * MARGIN, FY = Y0 + GH;
+  const p = { fine: '', medium: '', heavy: '' };
+  const weight = (i, heavyAt) => i === heavyAt * SUB ? 'heavy' : i % SUB ? 'fine' : 'medium';
+  for (let i = 1; i < GW; i++) p[weight(i, HEAVY_COL)] += `M${X0 + i} ${Y0}V${FY}`;
+  for (let j = 1; j < GH; j++) p[weight(j, HEAVY_ROW)] += `M${X0} ${Y0 + j}H${X0 + GW}`;
+  p.frame = `M${X0} ${Y0}H${X0 + GW}V${FY}H${X0}Z`;
+  const path = k => `<path d="${p[k]}" fill="none" stroke="${LINES[k][0]}" stroke-width="${LINES[k][1]}"
+    vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PW} ${PH}" width="${PW * F}" height="${PH * F}">
+    <defs><filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="2" seed="7"/>
+      <feColorMatrix values="0 0 0 0 .45  0 0 0 0 .42  0 0 0 0 .35  0 0 0 .07 0"/>
+    </filter></defs>
+    <rect width="${PW}" height="${PH}" rx="1.2" fill="#f3f0e2"/>
+    <rect width="${PW}" height="${PH}" rx="1.2" filter="url(#grain)"/>
+    ${path('fine')}${path('medium')}${path('heavy')}${path('frame')}
+  </svg>`;
+}
+
+// ---- Small text helpers ---------------------------------------------------
+const clock = s => s ? new Date(s).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase() : '';
+const fp = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 60);
+
+function node(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+// Inline markdown -> DOM: **bold**, `code`, [text](url) as its text. Nothing is parsed as HTML.
+function inline(text) {
+  const frag = document.createDocumentFragment();
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+  let at = 0;
+  for (const m of String(text).matchAll(re)) {
+    if (m.index > at) frag.append(text.slice(at, m.index));
+    const t = m[0];
+    if (t.startsWith('**')) frag.append(node('b', '', t.slice(2, -2)));
+    else if (t.startsWith('`')) frag.append(node('code', '', t.slice(1, -1)));
+    else frag.append(t.slice(1, t.indexOf('](')));
+    at = m.index + t.length;
+  }
+  if (at < text.length) frag.append(text.slice(at));
+  return frag;
+}
+
+// Markdown -> the page's block kinds: paragraphs, list items, sub-headings, tables, code.
+function mdBlocks(text) {
+  const out = [];
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  let para = [];
+  const flush = () => { if (para.length) out.push({ k: 'p', t: para.join(' ') }); para = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {
+      flush();
+      const body = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) body.push(lines[i]);
+      out.push({ k: 'code', t: body.join('\n') });
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] || '')) {
+      flush();
+      const cells = s => s.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const columns = cells(l);
+      const rows = [];
+      for (i += 2; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) rows.push(cells(lines[i]));
+      i--;
+      out.push({ k: 'table', columns, rows });
+      continue;
+    }
+    let m;
+    if (!l.trim()) { flush(); continue; }
+    if ((m = /^\s*#{1,6}\s+(.*)$/.exec(l))) { flush(); out.push({ k: 'sub', t: m[1] }); continue; }
+    if ((m = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/.exec(l))) {
+      flush();
+      out.push({ k: 'li', t: m[3], mark: /\d/.test(m[2]) ? m[2] : '•', depth: m[1].length >= 2 ? 1 : 0 });
+      continue;
+    }
+    // A continuation line of a list item belongs to it.
+    if (!para.length && out.length && out[out.length - 1].k === 'li' && /^\s+\S/.test(l)) {
+      out[out.length - 1].t += ' ' + l.trim();
+      continue;
+    }
+    para.push(l.trim());
+  }
+  flush();
+  return out;
+}
+
+// ---- Rendering ------------------------------------------------------------
+const $content = document.getElementById('content');
+let blocks = [];
+
+function block(kind, cls, left = INDENT, right = INDENT) {
+  const el = node('div', `blk ${cls}`);
+  el.style.left = left * F + 'px';
+  el.style.right = right * F + 'px';
+  $content.append(el);
+  blocks.push({ kind, el });
+  return el;
+}
+function heading(text) {
+  const el = block('heading', 'h', 1, 1);
+  const inner = node('div', 'in');
+  inner.append(handHTML(text));
+  el.append(inner);
+}
+function line(content, cls = 'note', kind = 'text') {
+  const el = block(kind, cls);
+  const inner = node('div', 'in');
+  if (typeof content === 'string') inner.textContent = content; else inner.append(content);
+  el.append(inner);
+  return el;
+}
+function table(t) {
+  const el = block('text', 'tbl');
+  const tb = node('table');
+  const num = v => /^[-+$]?[\d,.]+%?$/.test(String(v).trim());
+  const rows = t.rows || [];
+  const numeric = (t.columns || []).map((_, i) => rows.length && rows.every(r => r[i] == null || r[i] === '' || num(r[i])));
+  const tr = node('tr');
+  t.columns.forEach((h, i) => { const th = node('th', numeric[i] ? 'n' : ''); th.append(inline(h)); tr.append(th); });
+  tb.append(tr);
+  for (const r of rows) {
+    const row = node('tr');
+    t.columns.forEach((_, i) => { const td = node('td', numeric[i] ? 'n' : ''); td.append(inline(r[i] || '')); row.append(td); });
+    tb.append(row);
+  }
+  el.append(tb);
+}
+function markdown(text) {
+  const md = mdBlocks(text);
+  md.forEach((b, i) => {
+    const nextIsLi = md[i + 1] && md[i + 1].k === 'li';
+    if (b.k === 'p') line(inline(b.t));
+    else if (b.k === 'sub') line(inline(b.t), 'note sub', 'row');
+    else if (b.k === 'code') line(b.t, 'code');
+    else if (b.k === 'table') table(b);
+    else if (b.k === 'li') {
+      const frag = document.createDocumentFragment();
+      frag.append(node('span', 'mark', b.mark), inline(b.t));
+      const el = line(frag, 'note li', nextIsLi ? 'row' : 'text');
+      if (b.depth) el.style.left = (INDENT + 2) * F + 'px';
+    }
+  });
+}
+function checkmark() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', 'M2 6.4 4.8 9.1 10 3.2');
+  p.setAttribute('fill', 'none');
+  p.setAttribute('stroke', '#1f2f78');
+  p.setAttribute('stroke-width', '1.7');
+  p.setAttribute('stroke-linecap', 'round');
+  p.setAttribute('stroke-linejoin', 'round');
+  svg.append(p);
+  return svg;
+}
+
+// The dialog's option for a card's label, when the dialog on screen is that card's question.
+function dialogIndex(label) {
+  if (!dialog || !dialog.answerable) return -1;
+  return (dialog.options || []).findIndex(o => fp(o.label) === fp(label));
+}
+function cardMatchesDialog(c) {
+  return !!dialog && (c.options || []).some(o => dialogIndex(o) !== -1);
+}
+
+// One card: what the agent needs, then the buttons for it. `c.options` are labels; a pick goes
+// to the dialog on screen through the Inbox, which moves the cursor and checks it landed.
+function card(c) {
+  const el = block('card', 'card' + (c.answer ? ' answered' : ''));
+  el.setAttribute('role', 'group');
+  el.setAttribute('aria-label', c.ask);
+  el.append(node('div', 'ask', c.ask));
+  if (c.why) el.append(node('div', 'why', c.why));
+
+  if (c.answer) {
+    const row = node('div', 'result');
+    row.append(checkmark(), node('span', 'value', c.answer.value), node('span', 'time', clock(c.answer.at)));
+    el.append(row);
+    return;
+  }
+
+  const live = c.live || cardMatchesDialog(c);
+  const actions = node('div', 'actions');
+  for (const o of c.options || []) {
+    const b = node('button', '', o);
+    b.disabled = picking || !live || c.multi;
+    b.onclick = () => pick(c, o);
+    actions.append(b);
+  }
+  const open = node('button', 'link', 'Open the tab');
+  open.onclick = () => bridge && bridge.focusSession(sid);
+  if (bridge) actions.append(open);
+  el.append(actions);
+
+  const why = cardNotes[c.id]
+    || (c.multi ? 'This one takes more than one pick. Answer it in the tab.'
+      : !live ? 'Waiting for the tab to show this question.' : '');
+  if (why) el.append(node('div', 'sendnote', why));
+}
+
+async function pick(c, label) {
+  const idx = dialogIndex(label);
+  if (idx === -1 || picking) return;
+  picking = true;
+  cardNotes[c.id] = 'Sending…';
+  update();
+  try {
+    const res = await fetch(`/api/inbox/items/${encodeURIComponent('blocked:' + sid)}/answer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ optionIndex: idx, expect: fp(dialog.options[idx].label) }),
+    });
+    const data = await res.json().catch(() => ({}));
+    cardNotes[c.id] = res.ok ? `Sent: ${label}`
+      : data.reason === 'dialog-changed' ? 'The tab is asking something else now. Nothing was sent.'
+      : `Could not send (${data.reason || data.error || res.status}). Answer it in the tab.`;
+  } catch {
+    cardNotes[c.id] = 'Could not reach Deep Steve.';
+  }
+  picking = false;
+  update();
+  setTimeout(poll, 400);
+}
+
+function chevron(n, glyph) {
+  const b = node('button', 'chev', glyph);
+  b.setAttribute('aria-label', expanded[n] ? 'Collapse the steps' : 'Show each step');
+  b.setAttribute('aria-expanded', !!expanded[n]);
+  b.onclick = () => { expanded[n] = !expanded[n]; update(); };
+  return b;
+}
+function doing(n, r) {
+  const steps = r.steps || [];
+  if (!r.done) {
+    const shown = steps.slice(-WORKING_STEPS);
+    const hidden = steps.length - shown.length;
+    if (hidden) line(`${hidden} earlier step${hidden === 1 ? '' : 's'}`, 'status');
+    shown.forEach((s, i) => line(`${hidden + i + 1}. ${s}`, 'note', 'row'));
+    if (r.current) line(`${steps.length + 1}. ${r.current}…`, 'note', 'row');
+    if (r.status) line(r.status, 'status');
+    else if (!steps.length && !r.current) line('Starting.', 'status');
+    return;
+  }
+  if (!steps.length) return;
+  if (!expanded[n]) {
+    const el = line(`${steps.length} step${steps.length === 1 ? '' : 's'}: ` + steps.join(', '), 'note collapsed');
+    el.append(chevron(n, '▸'));
+    return;
+  }
+  steps.forEach((s, i) => {
+    const el = line(`${i + 1}. ${s}`, 'note', i === steps.length - 1 ? 'text' : 'row');
+    if (i === 0) el.append(chevron(n, '▾'));
+  });
+}
+
+// A dialog the tab is showing that is not one of the page's questions: a permission prompt, a
+// plan approval, a trust prompt. It needs you, so it goes under Analysis.
+function dialogCard() {
+  if (!dialog) return null;
+  const r = rounds[rounds.length - 1];
+  if (r && (r.questions || []).some(q => !q.answer && cardMatchesDialog(q))) return null;
+  return {
+    id: 'dialog:' + fp(dialog.question || dialog.headline),
+    ask: dialog.question || dialog.headline || 'The tab is waiting on a dialog',
+    why: dialog.question && dialog.headline !== dialog.question ? dialog.headline : '',
+    options: dialog.answerable ? (dialog.options || []).map(o => o.label) : [],
+    live: dialog.answerable,
+    answer: null,
+  };
+}
+
+function render(n) {
+  $content.textContent = '';
+  blocks = [];
+  const r = rounds[n - 1];
+  const last = n === rounds.length;
+
+  const p = line(r.prompt, 'prompt' + (openPrompts[n] ? ' open' : ''));
+  p.title = openPrompts[n] ? '' : 'Show all of it';
+  p.onclick = () => { openPrompts[n] = !openPrompts[n]; update(); };
+
+  if (r.goingToDo || (r.questions || []).length) {
+    heading('Going to do:');
+    if (r.goingToDo) markdown(r.goingToDo);
+    (r.questions || []).forEach(card);
+  }
+
+  if ((r.steps || []).length || !r.done) {
+    heading('Doing:');
+    doing(n, r);
+  }
+
+  const extra = last ? dialogCard() : null;
+  if (r.analysis || extra) {
+    heading('Analysis:');
+    if (r.analysis) markdown(r.analysis);
+    if (extra) card(extra);
+  }
+}
+
+function needsYou(n) {
+  const r = rounds[n - 1];
+  if (n === rounds.length && dialog) return true;
+  return (r.questions || []).some(q => !q.answer) && n === rounds.length;
+}
+
+function renderTabs() {
+  const row = document.getElementById('tabrow');
+  row.textContent = '';
+  rounds.forEach((r, i) => {
+    const n = i + 1;
+    const b = node('button', 'tab' + (n === viewing ? ' on' : '') + (needsYou(n) ? ' needs' : ''));
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', n === viewing);
+    b.title = `Page ${n}: ${r.title}${r.at ? ' · ' + clock(r.at) : ''}`;
+    b.append(node('span', 'num', String(n)), r.title);
+    b.onclick = () => go(n);
+    row.append(b);
+  });
+  row.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function go(n) {
+  if (n < 1 || n > rounds.length || n === viewing) return;
+  viewing = n;
+  update();
+  scrollTo(0, 0);
+}
+
+// Stack the blocks so every edge lands on a grid line:
+// headings on medium lines, everything else on fine lines.
+const GAP_AFTER = { heading: 0, row: 0, text: 1, card: 2 };
+function layout() {
+  let y = SUB;
+  let placed = false;
+  for (const { kind, el } of blocks) {
+    if (kind === 'heading' && placed) y = Math.ceil((y + 1) / SUB) * SUB;
+    placed = true;
+    el.style.top = y * F + 'px';
+    el.style.height = 'auto';
+    const snap = kind === 'heading' ? SUB : kind === 'card' ? 1 : 2;
+    const h = Math.max(snap, Math.ceil(el.offsetHeight / F / snap - .02) * snap);
+    el.style.height = h * F + 'px';
+    y += h + GAP_AFTER[kind];
+  }
+  return Math.max(MIN_ROWS, Math.ceil((y + SUB) / SUB));
+}
+
+const EMPTY = {
+  'unsupported-agent': 'This tab keeps no transcript, so it has no notebook.',
+  'never-prompted': 'No pages yet. Write below to start the first one.',
+  'session-not-found': 'This tab is gone.',
+  'no-session': 'Open a Claude tab, then come back to its Notebook.',
+};
+
+function update() {
+  const empty = !rounds.length;
+  const $empty = document.getElementById('empty');
+  $empty.hidden = !empty;
+  $empty.textContent = EMPTY[reason] || EMPTY['never-prompted'];
+  document.getElementById('page').hidden = empty;
+  F = Math.max(8, Math.min(13, (innerWidth - 48) / PW));
+  document.documentElement.style.setProperty('--f', F + 'px');
+  const width = PW * F + 'px';
+  document.getElementById('tabrow').style.width = width;
+  document.getElementById('nextrow').style.width = width;
+  document.getElementById('nextnote').style.width = width;
+  document.getElementById('next').hidden = !sid || reason === 'unsupported-agent' || reason === 'session-not-found';
+  renderTabs();
+  if (empty) return;
+  const scroll = scrollY;
+  render(viewing);
+  $content.style.left = X0 * F + 'px';
+  $content.style.top = Y0 * F + 'px';
+  $content.style.width = GW * F + 'px';
+  const rows = layout();
+  const page = document.getElementById('page');
+  page.style.width = width;
+  page.style.height = (rows * SUB + 2 * MARGIN) * F + 'px';
+  page.style.marginBottom = document.getElementById('next').offsetHeight + 24 + 'px';
+  document.getElementById('paper').innerHTML = paperSVG(rows);
+  scrollTo(0, scroll);
+}
+
+function toBottom(smooth) {
+  scrollTo({ top: document.documentElement.scrollHeight, behavior: smooth ? 'smooth' : 'instant' });
+}
+
+// ---- Polling ----------------------------------------------------------------
+async function fetchDialog() {
+  if (!asking) return null;
+  try {
+    const res = await fetch('/api/inbox/items');
+    if (!res.ok) return null;
+    const { items } = await res.json();
+    return (items || []).find(i => i.kind === 'blocked' && i.sessionId === sid) || null;
+  } catch { return null; }
+}
+
+let polling = false;
+async function poll() {
+  if (!sid || polling || document.hidden) return;
+  polling = true;
+  try {
+    const res = await fetch(`/api/notebook/${encodeURIComponent(sid)}`);
+    const data = await res.json().catch(() => ({}));
+    const nextRounds = res.ok ? (data.rounds || []) : [];
+    reason = res.ok ? (data.reason || null) : (data.error || 'session-not-found');
+    sessionName = data.name || '';
+    const nextDialog = await fetchDialog();
+    const key = JSON.stringify([nextRounds, nextDialog && [nextDialog.question, nextDialog.options], reason]);
+    if (key !== lastKey) {
+      const first = !lastKey;
+      lastKey = key;
+      rounds = nextRounds;
+      dialog = nextDialog;
+      if (dialog) for (const k of Object.keys(cardNotes)) if (cardNotes[k] === 'Sending…') delete cardNotes[k];
+      // Something came in: open the newest page and show its bottom.
+      viewing = rounds.length;
+      update();
+      toBottom(!first);
+    }
+  } catch {}
+  polling = false;
+}
+
+function follow(id) {
+  if (!id || id === sid) return;
+  sid = id;
+  lastKey = '';
+  rounds = [];
+  dialog = null;
+  poll();
+}
+
+// ---- Next: ------------------------------------------------------------------
+const $form = document.getElementById('next');
+const $in = document.getElementById('nextin');
+const $note = document.getElementById('nextnote');
+$form.onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $in.value.trim();
+  if (!text || !sid) return;
+  $note.textContent = 'Sending…';
+  try {
+    const res = await fetch(`/api/inbox/chat/${encodeURIComponent(sid)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      $in.value = '';
+      $note.textContent = 'Sent. It goes in as soon as the agent is ready for it.';
+      setTimeout(() => { if ($note.textContent.startsWith('Sent.')) $note.textContent = ''; }, 6000);
+    } else if (data.error === 'session-blocked') {
+      $note.textContent = 'The tab is showing a dialog. Answer the card on the page first.';
+    } else if (data.error === 'session-gone') {
+      $note.textContent = 'This session has closed, so nobody is there to read it.';
+    } else {
+      $note.textContent = `Could not send (${data.error || res.status}).`;
+    }
+  } catch {
+    $note.textContent = 'Could not reach Deep Steve.';
+  }
+};
+
+addEventListener('resize', () => update());
+addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea')) return;
+  if (e.key === 'ArrowLeft') go(viewing - 1);
+  if (e.key === 'ArrowRight') go(viewing + 1);
+});
+
+// The host injects `window.deepsteve` after the page loads. Without it (the page opened on its
+// own with ?session=<id>), the page still reads and writes; it just cannot follow the tab.
+function start() {
+  bridge = window.deepsteve || null;
+  if (bridge && !params.get('session')) {
+    sid = bridge.getActiveSessionId ? bridge.getActiveSessionId() : null;
+    if (bridge.onActiveSessionChanged) bridge.onActiveSessionChanged(follow);
+  }
+  if (bridge && bridge.onSessionsChanged) {
+    bridge.onSessionsChanged(list => {
+      const s = (list || []).find(x => x.id === sid);
+      const now = !!(s && s.asking);
+      if (now !== asking) { asking = now; poll(); }
+    });
+  } else {
+    asking = true;   // no bridge to say, so ask the Inbox every poll
+  }
+  if (!sid) reason = 'no-session';
+  update();
+  poll();
+  setInterval(poll, POLL_MS);
+  document.addEventListener('visibilitychange', poll);
+  document.fonts.ready.then(() => update());
+}
+let waited = 0;
+(function wait() {
+  if (window.deepsteve || params.get('session') || waited >= 2000) return start();
+  waited += 50;
+  setTimeout(wait, 50);
+})();
+</script>
+</body>
+</html>

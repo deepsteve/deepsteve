@@ -1,0 +1,11 @@
+{
+  "name": "Notebook",
+  "version": "0.1.0",
+  "minDeepsteveVersion": "0.4.0",
+  "description": "See an agent tab as an engineering notebook: one page per thing you asked, with what it was going to do, what it did and what it found. Its questions are cards you answer on the page.",
+  "experimental": true,
+  "enabledByDefault": false,
+  "entry": "index.html",
+  "requires": ["inbox"],
+  "toolbar": { "label": "Notebook" }
+}
