@@ -7,7 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const net = require('net');
-const { initMCP, getModTools, isMcpReady } = require('./mcp-server');
+const { initMCP, getModTools, isMcpReady, isBackendStarted, startWantedBackends } = require('./mcp-server');
+const modBackends = require('./mod-backends');
 const { createSecurity, UI_HOST } = require('./security');
 const { createLinks } = require('./links');
 const { createProxy } = require('./proxy');
@@ -743,6 +744,24 @@ const SETTINGS_SCHEMA = [
   // exists. Read live by mods/project-mods/tools.js off the mutated-in-place settings
   // object, so toggling it takes effect with no restart.
   { name: 'projectModsEnabled',         type: 'boolean', default: true },
+  // Which DeepSteve Mods are on (docs/mods.md#backends): one list for every browser, posted by
+  // the Mods modal's toggle and mirrored into each browser's localStorage. A mod's backend
+  // (tools.js) runs only while the mod is on, or while modBackendsOn names it. null means no
+  // browser has reported its list since the upgrade, and until one does every backend runs,
+  // as before. null is never accepted from a POST. Switching a backend on starts it at once;
+  // switching one off applies at the next restart. mod-backends.js holds the rules.
+  { name: 'enabledMods',                type: 'custom',  default: null,
+    sanitize: (raw) => modBackends.sanitizeModIds(raw),
+    sideEffect: (val, s) => {
+      // The list a browser first reports already holds what its own first visit turned on.
+      if (!Array.isArray(s.knownMods)) s.knownMods = modBackends.scanMods(MODS_DIR).filter(m => m.manifest).map(m => m.id);
+      startWantedBackends();
+    },
+    logValue: v => `(${v.length} mods)` },
+  { name: 'modBackendsOn',              type: 'custom',  default: [],
+    sanitize: (raw) => modBackends.sanitizeModIds(raw),
+    sideEffect: () => { startWantedBackends(); },
+    logValue: v => v.join(',') || '(none)' },
   // Timelapse (#667). Server-authoritative because a mod's own toggle is per-browser
   // localStorage and never reaches the daemon — the same reason projectModsEnabled and
   // scheduledTasksEnabled exist. Read live at each route, so it takes effect with no
@@ -969,6 +988,9 @@ const SETTINGS_SCHEMA = [
 const NON_SCHEMA_DEFAULTS = {
   activeTheme: 'retro-monitor',
   enabledSkills: [],
+  // The mod ids the daemon has already offered to turn on by default (adoptDefaultMods in
+  // mod-backends.js). Daemon state, not a setting: nothing posts it.
+  knownMods: null,
 };
 
 // Fields whose updates trigger restartUpdateTimer() (defined much later in the file).
@@ -5416,17 +5438,22 @@ function compareSemver(a, b) {
 
 app.get('/api/mods', (req, res) => {
   try {
-    if (!fs.existsSync(MODS_DIR)) return res.json({ mods: [], deepsteveVersion: pkg.version, mcpReady: isMcpReady() });
-    const entries = fs.readdirSync(MODS_DIR, { withFileTypes: true });
+    // Which mods are on, and whose backend runs while its mod is off (docs/mods.md#backends).
+    // null until a browser has reported its list since the upgrade; that browser does now.
+    const modState = { enabledMods: settings.enabledMods ?? null, modBackendsOn: settings.modBackendsOn || [] };
+    if (!fs.existsSync(MODS_DIR)) return res.json({ mods: [], deepsteveVersion: pkg.version, mcpReady: isMcpReady(), ...modState });
+    const scanned = modBackends.scanMods(MODS_DIR);
+    const wanted = modBackends.backendsToRun(scanned, modState);
     const mods = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const manifestPath = path.join(MODS_DIR, entry.name, 'mod.json');
+    for (const { id, manifest, hasBackend } of scanned) {
       try {
-        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-        if (!manifest.version) continue; // version is required
+        if (!manifest) continue; // version is required
+        // `backend` is null for a mod with no tools.js. `wanted` is what the settings say now;
+        // `running` is whether this daemon started it, and the two differ when a backend was
+        // switched off since boot (it stops at the next restart) or failed to start.
+        const backend = hasBackend ? { running: isBackendStarted(id), wanted: wanted.has(id) } : null;
         const compatible = !manifest.minDeepsteveVersion || compareSemver(pkg.version, manifest.minDeepsteveVersion) >= 0;
-        const source = BUILTIN_MODS.has(entry.name) ? 'built-in' : 'official';
+        const source = BUILTIN_MODS.has(id) ? 'built-in' : 'official';
         // `tools` is DERIVED from the mod's tools.js at MCP init and is never read from
         // the manifest (#644). It sits after the spread deliberately — later key wins, so
         // a third-party mod installed via POST /api/mods/install, whose manifest we do not
@@ -5434,9 +5461,10 @@ app.get('/api/mods', (req, res) => {
         // answer. A mod with no tools.js reports [].
         // `kind` (#673) is derived the same way and sits after the spread for the same
         // reason: it decides which section of the Mods modal the thing appears under, and a
-        // manifest we did not write must not be able to file itself under `app`.
-        mods.push({ id: entry.name, source, compatible, ...manifest, tools: getModTools(entry.name), kind: modKind(manifest) });
-      } catch { /* skip dirs without valid mod.json */ }
+        // manifest we did not write must not be able to file itself under `app`. `backend`
+        // sits after it for the same reason.
+        mods.push({ id, source, compatible, ...manifest, tools: getModTools(id), kind: modKind(manifest), backend });
+      } catch { /* skip a mod whose row cannot be built */ }
     }
     // Append skills
     try {
@@ -5472,7 +5500,7 @@ app.get('/api/mods', (req, res) => {
     // mcpReady is false for the brief window after boot in which initMCP is still awaiting
     // the ESM SDK import and the tool index is empty — it lets a consumer tell "this mod
     // registers no tools" apart from "nothing has been scanned yet" (#644).
-    res.json({ mods, deepsteveVersion: pkg.version, mcpReady: isMcpReady() });
+    res.json({ mods, deepsteveVersion: pkg.version, mcpReady: isMcpReady(), ...modState });
   } catch (e) {
     res.json({ mods: [], deepsteveVersion: pkg.version, mcpReady: isMcpReady() });
   }
@@ -9592,6 +9620,21 @@ function broadcastToWindow(windowId, msg) {
         }
       }
     }
+  }
+}
+
+// A mod new to this daemon that ships enabledByDefault is turned on here, before initMCP
+// decides which backends to start, so its backend runs from its first boot. A browser used to
+// do this on its first sight of the mod, which on the server's list would mean a restart
+// before the mod's backend ran at all.
+{
+  const adopted = modBackends.adoptDefaultMods(modBackends.scanMods(MODS_DIR), settings);
+  const knownChanged = JSON.stringify(adopted.knownMods) !== JSON.stringify(settings.knownMods);
+  if (adopted.adopted.length || knownChanged) {
+    settings.enabledMods = adopted.enabledMods;
+    settings.knownMods = adopted.knownMods;
+    saveSettings();
+    if (adopted.adopted.length) log(`Mods: turned on by default: ${adopted.adopted.join(', ')}`);
   }
 }
 

@@ -71,6 +71,15 @@ const BADGE_HIDDEN_KEY = nsKey('deepsteve-app-badge-hidden'); // JSON array of a
 let allMods = [];          // [{ id, name, description, entry, toolbar }]
 let enabledMods = new Set(); // mod IDs that are enabled
 let hasExplicitModPrefs = false; // true if user has saved mod prefs before
+// Which mods are on is one list on the daemon, its `enabledMods` setting (docs/mods.md#backends);
+// `enabledMods` above is this browser's copy, kept in localStorage too. The daemon reads the list
+// to decide which mods' backends (tools.js) run, so every change is posted, and the daemon's
+// list wins on load and on every `settings` broadcast. False against a daemon too old to keep
+// one, which leaves this browser's localStorage the only copy, as it always was.
+let daemonKeepsModList = false;
+let modListLoaded = false;        // loadAvailableMods() has adopted or seeded the list
+let enabledWritesInFlight = 0;    // posts of the list not yet answered; broadcasts wait them out
+let modBackendsOn = new Set();    // mods whose backend runs while the mod is off
 // The page currently occupying the ONE fullscreen view slot, or null. Generalized from a
 // bare mod id in #628: the slot also hosts pages that are not DeepSteve Mods (a project
 // mod's view). `id` is what every per-view sweep keys off, so a non-mod view namespaces it
@@ -380,51 +389,176 @@ function init(appHooks) {
       const parsed = JSON.parse(e.newValue);
       newSet = new Set(Array.isArray(parsed) ? parsed : []);
     } catch { return; }
-
-    // Find newly enabled mods
-    for (const id of newSet) {
-      if (!enabledMods.has(id)) {
-        enabledMods.add(id);
-        const mod = allMods.find(m => m.id === id);
-        if (!mod) continue;
-        if (mod.display === 'panel') {
-          _loadPanelMod(mod);
-        } else if (mod.display !== 'tab' && mod.entry) {
-          _createToolbarButton(mod);
-        }
-      }
-    }
-
-    // Find newly disabled mods
-    for (const id of [...enabledMods]) {
-      if (!newSet.has(id)) {
-        enabledMods.delete(id);
-        const mod = allMods.find(m => m.id === id);
-        if (!mod) continue;
-        if (mod.display === 'panel') {
-          _unloadPanelMod(id);
-        } else if (mod.display === 'tab') {
-          if (hooks?.closeModTabs) hooks.closeModTabs(id);
-        } else {
-          _removeToolbarButton(id);
-          if (activeView?.id === id) _hideMod();
-        }
-      }
-    }
-    // An app disabled in another tab may be parked here rather than in the slot.
-    _pruneKeptFrames();
-
-    // Refresh marketplace modal toggles if open
-    const overlay = document.querySelector('.modal-overlay:has(.marketplace-modal)');
-    if (overlay) _refreshCardToggles(overlay);
+    _applyEnabledSet(newSet);
   });
 }
 
 /**
- * Persist enabled mod IDs to localStorage.
+ * Make `newSet` the enabled set, adding and removing the toolbar buttons, panels and tabs of
+ * every mod that changed. For a change made elsewhere: another tab of this browser (the
+ * `storage` event) or another browser (the daemon's `settings` broadcast).
+ */
+function _applyEnabledSet(newSet) {
+  // Find newly enabled mods
+  for (const id of newSet) {
+    if (!enabledMods.has(id)) {
+      enabledMods.add(id);
+      const mod = allMods.find(m => m.id === id);
+      if (!mod) continue;
+      if (mod.display === 'panel') {
+        _loadPanelMod(mod);
+      } else if (mod.display !== 'tab' && mod.entry) {
+        _createToolbarButton(mod);
+      }
+    }
+  }
+
+  // Find newly disabled mods
+  for (const id of [...enabledMods]) {
+    if (!newSet.has(id)) {
+      enabledMods.delete(id);
+      const mod = allMods.find(m => m.id === id);
+      if (!mod) continue;
+      if (mod.display === 'panel') {
+        _unloadPanelMod(id);
+      } else if (mod.display === 'tab') {
+        if (hooks?.closeModTabs) hooks.closeModTabs(id);
+      } else {
+        _removeToolbarButton(id);
+        if (activeView?.id === id) _hideMod();
+      }
+    }
+  }
+  // An app disabled elsewhere may be parked here rather than in the slot. The Apps rail and
+  // its badges are projections of the set too; _saveEnabledMods() repaints them on a local
+  // change, and this is the same repaint for a change made elsewhere.
+  _pruneKeptFrames();
+  hooks?.onAppsChanged?.();
+  refreshAppBadges();
+  _paintBackendLines();
+
+  // Refresh marketplace modal toggles if open
+  const overlay = document.querySelector('.modal-overlay:has(.marketplace-modal)');
+  if (overlay) _refreshCardToggles(overlay);
+}
+
+/**
+ * Make the daemon's list of enabled mods this browser's (docs/mods.md#backends) — on load, and
+ * on a `settings` broadcast of a change made in another browser. Waits out this browser's own
+ * posts: the broadcast of an earlier one must not undo a toggle made since.
+ */
+function handleModSettings(s) {
+  if (!s) return;
+  if (Array.isArray(s.modBackendsOn)) {
+    modBackendsOn = new Set(s.modBackendsOn);
+    _paintBackendLines();
+  }
+  if (!Array.isArray(s.enabledMods) || !modListLoaded || enabledWritesInFlight > 0) return;
+  const next = new Set(s.enabledMods);
+  if (next.size === enabledMods.size && [...next].every(id => enabledMods.has(id))) return;
+  _applyEnabledSet(next);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify([...enabledMods]));
+  // Which backends run follows the list, so their status lines are stale now.
+  _refreshBackendState();
+}
+
+/** Post the enabled set to the daemon, then repaint the backend lines it decides. */
+async function _postEnabledMods() {
+  enabledWritesInFlight++;
+  try {
+    await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabledMods: [...enabledMods] }),
+    });
+  } catch {} finally {
+    enabledWritesInFlight--;
+  }
+  _refreshBackendState();
+}
+
+/** Re-read every mod's backend state, which only the daemon knows, and repaint. */
+async function _refreshBackendState() {
+  try {
+    const data = await (await fetch('/api/mods')).json();
+    for (const fresh of data.mods || []) {
+      const mod = allMods.find(m => m.id === fresh.id);
+      if (mod) { mod.backend = fresh.backend; mod.tools = fresh.tools; }
+    }
+    if (Array.isArray(data.modBackendsOn)) modBackendsOn = new Set(data.modBackendsOn);
+  } catch {}
+  _paintBackendLines();
+}
+
+/**
+ * The Backend line of an expanded mod row: a switch for the mod's tools.js, and what it is
+ * doing. A mod that is on always runs its backend, so the switch is locked on; for a mod that
+ * is off it is `modBackendsOn`, off unless someone turned it on. Switching on starts the
+ * backend now; switching off stops it at the next restart, which the status line says.
+ */
+function _backendLine(mod) {
+  const line = document.createElement('div');
+  line.className = 'mod-backend';
+  line.dataset.modId = mod.id;
+  const label = document.createElement('span');
+  label.className = 'mod-backend-label';
+  label.textContent = 'Backend';
+  const toggle = document.createElement('label');
+  toggle.className = 'mod-card-toggle';
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  const slider = document.createElement('span');
+  slider.className = 'toggle-slider';
+  toggle.append(checkbox, slider);
+  const status = document.createElement('span');
+  status.className = 'mod-backend-status';
+  line.append(label, toggle, status);
+
+  checkbox.addEventListener('change', async () => {
+    if (checkbox.checked) modBackendsOn.add(mod.id);
+    else modBackendsOn.delete(mod.id);
+    _paintBackendLines();
+    try {
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modBackendsOn: [...modBackendsOn] }),
+      });
+    } catch {}
+    _refreshBackendState();
+  });
+  _paintBackendLine(line);
+  return line;
+}
+
+function _paintBackendLine(line) {
+  const mod = allMods.find(m => m.id === line.dataset.modId);
+  const checkbox = line.querySelector('input');
+  const status = line.querySelector('.mod-backend-status');
+  if (!mod?.backend || !checkbox || !status) return;
+  const on = enabledMods.has(mod.id);
+  checkbox.checked = on || modBackendsOn.has(mod.id);
+  checkbox.disabled = on;
+  line.title = on
+    ? 'This mod is on, so its backend runs.'
+    : 'Run this mod\'s backend while the mod is off: its tools.js, with the MCP tools, routes and timers it starts.';
+  const { running, wanted } = mod.backend;
+  status.textContent = running
+    ? (wanted ? 'Running' : 'Running until the next restart')
+    : (wanted ? 'Starts at the next restart' : 'Off');
+}
+
+function _paintBackendLines() {
+  for (const line of document.querySelectorAll('.mod-backend[data-mod-id]')) _paintBackendLine(line);
+}
+
+/**
+ * Persist enabled mod IDs to localStorage, and to the daemon, whose copy decides which
+ * backends run.
  */
 function _saveEnabledMods() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify([...enabledMods]));
+  if (daemonKeepsModList) _postEnabledMods();
   if (allMods.length > 0) {
     localStorage.setItem(KNOWN_MODS_KEY, JSON.stringify(allMods.map(m => m.id)));
   }
@@ -519,14 +653,30 @@ function _notifySettingsChanged(modId) {
  * Fetch available mods from server, show the Mods button, and create toolbar buttons.
  */
 async function loadAvailableMods() {
+  let data;
   try {
     const res = await fetch('/api/mods');
-    const data = await res.json();
+    data = await res.json();
     allMods = data.mods || [];
     deepsteveVersion = data.deepsteveVersion || null;
   } catch { return; }
 
   if (allMods.length === 0) return;
+
+  // The daemon's list of enabled mods wins (docs/mods.md#backends), so take it before anything
+  // below reads the set. It has already turned on any new enabledByDefault mod, so the
+  // first-visit and known-set logic further down runs only for a daemon with no list yet
+  // (`null`), which this browser's set then fills in. `undefined` is a daemon too old to keep
+  // a list: localStorage stays the only copy, and nothing is posted.
+  daemonKeepsModList = data.enabledMods !== undefined;
+  const daemonList = Array.isArray(data.enabledMods) ? data.enabledMods : null;
+  if (Array.isArray(data.modBackendsOn)) modBackendsOn = new Set(data.modBackendsOn);
+  if (daemonList) {
+    enabledMods = new Set(daemonList);
+    hasExplicitModPrefs = true;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(daemonList));
+    localStorage.setItem(KNOWN_MODS_KEY, JSON.stringify(allMods.map(m => m.id)));
+  }
 
   // Show the Mods button
   const modsBtn = document.getElementById('mods-btn');
@@ -551,7 +701,9 @@ async function loadAvailableMods() {
   }
 
   // Auto-enable enabledByDefault mods
-  if (!hasExplicitModPrefs) {
+  if (daemonList) {
+    // The daemon did this already.
+  } else if (!hasExplicitModPrefs) {
     // First visit — enable all enabledByDefault mods
     for (const mod of allMods) {
       if (mod.enabledByDefault && mod.compatible !== false) {
@@ -585,12 +737,15 @@ async function loadAvailableMods() {
         changed = true;
       }
     }
-    if (changed) _saveEnabledMods();
+    // A daemon with no list yet gets this browser's, changed or not.
+    if (changed || daemonKeepsModList) _saveEnabledMods();
     // Always update known mods to track the current set
     if (allMods.length > 0) {
       localStorage.setItem(KNOWN_MODS_KEY, JSON.stringify(allMods.map(m => m.id)));
     }
   }
+
+  modListLoaded = true;
 
   // Auto-show the last active view if its mod is still enabled
   const savedViewId = localStorage.getItem(ACTIVE_VIEW_KEY);
@@ -669,6 +824,7 @@ async function _showMarketplaceModal() {
       allMods = modsRes.mods || [];
       deepsteveVersion = modsRes.deepsteveVersion || null;
       mcpReady = modsRes.mcpReady !== false;
+      if (Array.isArray(modsRes.modBackendsOn)) modBackendsOn = new Set(modsRes.modBackendsOn);
     }
     catalogMods = catalogRes.mods || [];
     automations = automationsRes.automations || [];
@@ -1673,7 +1829,19 @@ function _buildModDetail(mod, row, marketplaceOverlay, mcpReady) {
     note.textContent = 'Tools not scanned yet';
     tools.appendChild(note);
     detail.appendChild(tools);
+  } else if (isInstalled && mod.backend && !mod.backend.running) {
+    // The index only knows the tools of a backend that started, so an empty list here is
+    // not "registers nothing".
+    const note = document.createElement('span');
+    note.className = 'mod-tools-note';
+    note.textContent = 'Its tools load when its backend runs';
+    tools.appendChild(note);
+    detail.appendChild(tools);
   }
+
+  // The switch for the mod's tools.js (docs/mods.md#backends). Only an installed mod with one
+  // has a backend to switch, and only a daemon that keeps the list can act on it.
+  if (isInstalled && mod.backend && daemonKeepsModList) detail.appendChild(_backendLine(mod));
 
   // Dependency tags
   if (mod.requires && mod.requires.length > 0) {
@@ -3803,6 +3971,7 @@ function getNewTabItems() {
 
 export const ModManager = {
   init,
+  handleModSettings,
   mountRailIndicator,
   setRailIndicatorVisible,
   loadAvailableMods,

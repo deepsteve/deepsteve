@@ -1675,6 +1675,10 @@ kbd {
 .mod-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .mod-tool-tag { padding: 1px 7px; border: 1px solid var(--ds-border); border-radius: 8px; font-size: 10px; color: var(--ds-text-secondary); font-family: var(--ds-font-mono, monospace); }
 .mod-tools-note { font-size: 11px; color: var(--ds-text-secondary); }
+.mod-backend { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; }
+.mod-backend-label { color: var(--ds-text-primary); }
+.mod-backend-status { color: var(--ds-text-secondary); }
+.mod-backend .mod-card-toggle input:disabled + .toggle-slider { opacity: 0.6; cursor: default; }
 .mod-row-usage { margin-top: 6px; font-size: 11px; color: var(--ds-text-secondary); font-family: var(--ds-font-mono, monospace); }
 .mod-row-detail .skill-view-btn { margin-top: 8px; }
 .mod-badge { font-size: 10px; padding: 1px 6px; border-radius: 8px; white-space: nowrap; font-weight: 500; }

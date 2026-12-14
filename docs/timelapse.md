@@ -57,8 +57,9 @@ every frame before the route sees it.
 - `timelapseIntervalMinutes` (default `5`, clamped 1–60).
 
 Both are broadcast: the browser owns the timer and the circle, so a change in one window has
-to reach the others. A mod's own enable/disable is per-browser localStorage and never reaches
-the daemon, which is why these are `SETTINGS_SCHEMA` entries and why timelapse is not a mod.
+to reach the others. A mod's own on/off only decides whether its whole backend starts, and
+stops one only at a restart ([Backends](mods.md#backends)), which is why these are
+`SETTINGS_SCHEMA` entries and why timelapse is not a mod.
 
 ## Why the recorder is in the browser, and what that costs
 

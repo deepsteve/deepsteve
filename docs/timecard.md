@@ -151,8 +151,8 @@ line; the note disappears the moment a real sample lands. A paused sampler says
 
 ## Settings
 
-Both in `SETTINGS_SCHEMA`, because a mod's own enable/disable is per-browser localStorage
-and never reaches the server.
+Both in `SETTINGS_SCHEMA`, because a mod's own on/off only decides whether its whole backend
+starts, and stops one only at a restart ([Backends](mods.md#backends)).
 
 - `timecardEnabled` (boolean, **default true**) — read live each tick, so toggling it
   stops and starts sampling with no restart. It also arms the browser beacon, so turning

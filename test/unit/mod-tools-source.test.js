@@ -99,7 +99,7 @@ test('mcp-server.js indexes tools by mod and exports the accessors (#644)', () =
   assert.match(mcpSource, /module\.exports = \{[^}]*\bisMcpReady\b/,
     'mcp-server.js must export isMcpReady, so an empty index can be told apart from an ' +
     'unscanned one while initMCP is still awaiting the ESM SDK import');
-  assert.match(mcpSource, /modToolIndex\.set\(entry\.name,/,
+  assert.match(mcpSource, /modToolIndex\.set\(modId,/,
     'the index must be keyed by the mod DIRECTORY name, which is the id GET /api/mods ' +
     'reports. Before #644 the mod association was discarded at registration and survived ' +
     'only in a log line.');
@@ -111,9 +111,9 @@ test('mcp-server.js indexes tools by mod and exports the accessors (#644)', () =
 test('GET /api/mods derives tools instead of trusting the manifest (#644)', () => {
   assert.match(serverSource, /const \{[^}]*\bgetModTools\b[^}]*\} = require\('\.\/mcp-server'\)/,
     'server.js must import getModTools from ./mcp-server');
-  const push = serverSource.match(/^\s*mods\.push\(\{ id: entry\.name.*$/m);
+  const push = serverSource.match(/^\s*mods\.push\(\{ id, .*$/m);
   assert.ok(push, 'the GET /api/mods push line was not found — has the handler been rewritten?');
-  assert.match(push[0], /\.\.\.manifest,\s*tools: getModTools\(entry\.name\)/,
+  assert.match(push[0], /\.\.\.manifest,\s*tools: getModTools\(id\)/,
     'the derived list must come AFTER the manifest spread so later-key-wins makes it ' +
     'authoritative. Third-party mods arrive as tarballs whose manifests we do not control ' +
     '(POST /api/mods/install) and may still ship a stale tools array (#644).');

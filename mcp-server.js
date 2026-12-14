@@ -1,6 +1,6 @@
-const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
+const { scanMods, backendsToRun } = require('./mod-backends');
 
 // The single source of truth for "which MCP tools exist, and what does each one say".
 // Populated by initMCP() as each mod's tools.js is loaded, and read back by server.js's
@@ -15,6 +15,13 @@ const { randomUUID } = require('crypto');
 const modToolIndex = new Map();   // modId (directory name) → [{ name, description }]
 let mcpReady = false;
 
+// Which backends (tools.js) this boot has started, and how to start the rest that are now
+// wanted. A mod that is switched off is never required at all (mod-backends.js says which).
+// Starting is the only direction there is: nothing can stop the timers and subscriptions a
+// tools.js began, so a backend switched off keeps running until the next restart.
+const startedBackends = new Set();
+let startWanted = () => [];
+
 /**
  * The tools a mod's tools.js registered, in registration order. Total: returns [] for a
  * mod with no tools.js, for an unknown mod, and for EVERY mod until initMCP() has
@@ -28,6 +35,20 @@ function getModTools(modId) {
 /** False until initMCP() has finished scanning mods and the index is complete. */
 function isMcpReady() {
   return mcpReady;
+}
+
+/** True once this mod's tools.js has been started in this daemon's life. */
+function isBackendStarted(modId) {
+  return startedBackends.has(modId);
+}
+
+/**
+ * Start every backend the settings now want that is not running yet, and return the ids
+ * started. A no-op before initMCP() has finished; each backend gets one attempt per boot, so a
+ * tools.js whose init() threw is not run twice.
+ */
+function startWantedBackends() {
+  return startWanted();
 }
 
 // Both SDKs' default cap on a POST body.
@@ -82,43 +103,67 @@ async function initMCP(context) {
   // must not linger in the index.
   modToolIndex.clear();
   mcpReady = false;
+  startedBackends.clear();
+  const attempted = new Set();
 
-  if (fs.existsSync(MODS_DIR)) {
-    const entries = fs.readdirSync(MODS_DIR, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const toolsPath = path.resolve(MODS_DIR, entry.name, 'tools.js');
-      if (!fs.existsSync(toolsPath)) continue;
+  // Read live: POST /api/settings mutates this object in place. A caller with no settings
+  // (the unit tests) has no list of mods that are on, so every backend runs, as on an install
+  // no browser has reported to yet.
+  const settings = context.settings || {};
+  const wantedBackends = (mods = scanMods(MODS_DIR)) => backendsToRun(mods, {
+    enabledMods: settings.enabledMods ?? null,
+    modBackendsOn: settings.modBackendsOn || [],
+  });
 
-      try {
-        const mod = require(toolsPath);
-        if (typeof mod.init === 'function') {
-          const tools = mod.init(context);
-          const declared = [];
-          for (const [name, def] of Object.entries(tools)) {
-            // A collision used to be invisible-but-consistent. Now that /api/mods reports
-            // per-mod ownership it would list one name under two mods while only one is
-            // reachable, so say so. Log, never throw: the catch below is per-mod, so a
-            // throw here would silently drop the whole mod — far worse than a warning.
-            if (toolOwner.has(name)) {
-              log(`MCP: WARNING mod "${entry.name}" registers tool "${name}", already registered by mod "${toolOwner.get(name)}" — the later load wins, and mods load in readdir order, so which one is live is not stable`);
-            }
-            modTools[name] = def;
-            toolOwner.set(name, entry.name);
-            declared.push({ name, description: def.description || '' });
-            log(`MCP: registered tool "${name}" from mod "${entry.name}"`);
+  // Require one mod's tools.js and register its tools and routes. Returns the tool names it
+  // registered, or null when it failed.
+  function startBackend(modId) {
+    attempted.add(modId);
+    const toolsPath = path.resolve(MODS_DIR, modId, 'tools.js');
+    const names = [];
+    try {
+      const mod = require(toolsPath);
+      if (typeof mod.init === 'function') {
+        const tools = mod.init(context);
+        const declared = [];
+        for (const [name, def] of Object.entries(tools)) {
+          // A collision used to be invisible-but-consistent. Now that /api/mods reports
+          // per-mod ownership it would list one name under two mods while only one is
+          // reachable, so say so. Log, never throw: the catch below is per-mod, so a
+          // throw here would silently drop the whole mod — far worse than a warning.
+          if (toolOwner.has(name)) {
+            log(`MCP: WARNING mod "${modId}" registers tool "${name}", already registered by mod "${toolOwner.get(name)}" — the later load wins, and mods load in readdir order, so which one is live is not stable`);
           }
-          // Set even when empty, so "has tools.js but exports nothing" is recorded.
-          modToolIndex.set(entry.name, declared);
+          modTools[name] = def;
+          toolOwner.set(name, modId);
+          declared.push({ name, description: def.description || '' });
+          names.push(name);
+          log(`MCP: registered tool "${name}" from mod "${modId}"`);
         }
-        if (typeof mod.registerRoutes === 'function') {
-          mod.registerRoutes(app, context);
-          log(`MCP: registered REST routes from mod "${entry.name}"`);
-        }
-      } catch (e) {
-        log(`MCP: failed to load tools from mod "${entry.name}":`, e.message);
+        // Set even when empty, so "has tools.js but exports nothing" is recorded.
+        modToolIndex.set(modId, declared);
       }
+      startedBackends.add(modId);
+      if (typeof mod.registerRoutes === 'function') {
+        mod.registerRoutes(app, context);
+        log(`MCP: registered REST routes from mod "${modId}"`);
+      }
+      return names;
+    } catch (e) {
+      log(`MCP: failed to load tools from mod "${modId}":`, e.message);
+      return startedBackends.has(modId) ? names : null;
     }
+  }
+
+  const mods = scanMods(MODS_DIR);
+  const bootWanted = wantedBackends(mods);
+  for (const { id, hasBackend } of mods) {
+    if (!hasBackend) continue;
+    if (!bootWanted.has(id)) {
+      log(`MCP: mod "${id}" is off, so its backend (tools.js) is not started`);
+      continue;
+    }
+    startBackend(id);
   }
 
   // The index is complete here — registerRoutes adds REST routes, never tools.
@@ -192,6 +237,41 @@ async function initMCP(context) {
   }
 
   // ── 2026-07-28 ──────────────────────────────────────────────────────────────────────────
+  // createMcpHandler builds a fresh server per HTTP request, so the schemas are wrapped once
+  // per change to the tool set rather than on every call. Mods declare zod raw shapes, which
+  // v1 wrapped implicitly. Rebuilt when a backend starts after boot.
+  let modernTools = [];
+  const refusedByModern = new Set();  // tool names a backend started after boot brought, refused by v2
+  function wrapModernTools() {
+    return Object.entries(modTools).filter(([name]) => !refusedByModern.has(name)).map(([name, def]) => ({
+      name,
+      handler: def.handler,
+      config: {
+        description: def.description,
+        inputSchema: def.schema && typeof def.schema.safeParse === 'function' ? def.schema : z.object(def.schema || {}),
+      },
+    }));
+  }
+
+  // Every handler was written against v1's `extra` and reads two things from it: the caller's
+  // `?shellId=` (requestInfo.url, via project-scope.js) and the cancel signal. Give it that
+  // shape rather than teaching every mod a second one.
+  function v1Extra(ctx) {
+    const req = ctx.http && ctx.http.req;
+    return {
+      signal: ctx.mcpReq.signal,
+      requestInfo: req ? { url: new URL(req.url), headers: Object.fromEntries(req.headers.entries()) } : undefined,
+    };
+  }
+
+  function createModernServer() {
+    const server = new v2.McpServer({ name: 'deepsteve', version: '1.0.0' });
+    for (const t of modernTools) {
+      server.registerTool(t.name, t.config, (args, ctx) => t.handler(args, v1Extra(ctx)));
+    }
+    return server;
+  }
+
   // null when the v2 SDK is missing or will not take the tool set; /mcp then serves 2025-era
   // clients only, exactly as before 2026-07-28 support existed.
   const serveModern = v2 ? buildModernHandler() : null;
@@ -208,36 +288,7 @@ async function initMCP(context) {
   }
 
   function modernHandler() {
-    // createMcpHandler builds a fresh server per HTTP request, so the schemas are wrapped once
-    // here rather than on every call. Mods declare zod raw shapes, which v1 wrapped implicitly.
-    const modernTools = Object.entries(modTools).map(([name, def]) => ({
-      name,
-      handler: def.handler,
-      config: {
-        description: def.description,
-        inputSchema: def.schema && typeof def.schema.safeParse === 'function' ? def.schema : z.object(def.schema || {}),
-      },
-    }));
-
-    // Every handler was written against v1's `extra` and reads two things from it: the caller's
-    // `?shellId=` (requestInfo.url, via project-scope.js) and the cancel signal. Give it that
-    // shape rather than teaching every mod a second one.
-    function v1Extra(ctx) {
-      const req = ctx.http && ctx.http.req;
-      return {
-        signal: ctx.mcpReq.signal,
-        requestInfo: req ? { url: new URL(req.url), headers: Object.fromEntries(req.headers.entries()) } : undefined,
-      };
-    }
-
-    function createModernServer() {
-      const server = new v2.McpServer({ name: 'deepsteve', version: '1.0.0' });
-      for (const t of modernTools) {
-        server.registerTool(t.name, t.config, (args, ctx) => t.handler(args, v1Extra(ctx)));
-      }
-      return server;
-    }
-
+    modernTools = wrapModernTools();
     // Built once here so a tool the v2 SDK refuses fails at boot, not on every request.
     createModernServer();
 
@@ -380,7 +431,34 @@ async function initMCP(context) {
     }
   });
 
+  // Switching a mod on starts its backend now rather than at the next restart, so its page
+  // finds its routes. Its tools reach a 2026-07-28 client on its next request and a 2025-era
+  // client in its next session; an agent already running keeps the list it read at startup.
+  startWanted = () => {
+    if (!mcpReady) return [];
+    const started = [];
+    for (const id of wantedBackends()) {
+      if (attempted.has(id)) continue;
+      const names = startBackend(id);
+      if (!names) continue;
+      started.push(id);
+      log(`MCP: started the backend of mod "${id}", switched on while the daemon runs`);
+      if (!serveModern || names.length === 0) continue;
+      modernTools = wrapModernTools();
+      try {
+        createModernServer();
+      } catch (e) {
+        // At boot this would turn 2026-07-28 serving off; here it would break every tool, so
+        // drop this mod's tools from that era instead.
+        for (const name of names) refusedByModern.add(name);
+        modernTools = wrapModernTools();
+        log(`MCP: WARNING mod "${id}"'s tools were refused by the 2026-07-28 server (${e.message}), so only 2025-era clients get them`);
+      }
+    }
+    return started;
+  };
+
   log(`MCP: server initialized with ${Object.keys(modTools).length} tools`);
 }
 
-module.exports = { initMCP, getModTools, isMcpReady };
+module.exports = { initMCP, getModTools, isMcpReady, isBackendStarted, startWantedBackends };

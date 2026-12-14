@@ -296,6 +296,8 @@ function applyTheme(css) {
 }
 
 function applySettings(settings) {
+  // Which mods are on, and whose backend runs while off (docs/mods.md#backends).
+  ModManager.handleModSettings(settings);
   if (settings.maxIssueTitleLength !== undefined) {
     maxIssueTitleLength = settings.maxIssueTitleLength;
   }

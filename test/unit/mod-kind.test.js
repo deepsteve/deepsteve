@@ -85,9 +85,9 @@ test('GET /api/mods stamps kind after the manifest spread (#673)', () => {
   assert.match(serverSource, /\{[^}]*\bmodKind\b[^}]*\} = require\('\.\/mod-kind'\)/,
     'server.js must import modKind from ./mod-kind');
 
-  const push = serverSource.match(/^\s*mods\.push\(\{ id: entry\.name.*$/m);
+  const push = serverSource.match(/^\s*mods\.push\(\{ id, .*$/m);
   assert.ok(push, 'the GET /api/mods push line was not found — has the handler been rewritten?');
-  assert.match(push[0], /\.\.\.manifest,\s*tools: getModTools\(entry\.name\),\s*kind: modKind\(manifest\)/,
+  assert.match(push[0], /\.\.\.manifest,\s*tools: getModTools\(id\),\s*kind: modKind\(manifest\)/,
     'kind must come AFTER the manifest spread, for the same later-key-wins reason as tools: ' +
     'a third-party mod arrives as a tarball (POST /api/mods/install) whose mod.json we do ' +
     'not control, and it must not be able to file itself under Apps.');

@@ -211,7 +211,7 @@ The client sends fields by name in the POST body and applies them locally on sav
 
 **Out-of-schema exceptions:** `activeTheme` and `enabledSkills` intentionally bypass this pipeline — they use dedicated endpoints (`POST /api/themes/active`, `POST /api/skills/{enable,disable}`) and dedicated broadcasts (`broadcastTheme`, `broadcastSkills`) because they ship side payloads (theme CSS) or perform file I/O (copying skill `.md` files). Their defaults live in `NON_SCHEMA_DEFAULTS` next to the schema.
 
-A mod's own enable/disable is **per-browser localStorage and never reaches the server**, so any server-side mod behavior that needs an off switch needs a `SETTINGS_SCHEMA` entry of its own (`scheduledTasksEnabled`, `projectModsEnabled`, `metaControlsEnabled` all exist for this reason).
+Which mods are on is one server list, `enabledMods`, and **a mod that is off never has its `tools.js` required** unless its backend alone is switched on (`modBackendsOn`) — see [Backends](docs/mods.md#backends). That switch starts a whole backend and stops one only at the next restart, so a behavior that must turn off live, or that lives inside a mod that stays on, still needs a `SETTINGS_SCHEMA` entry of its own (`scheduledTasksEnabled`, `projectModsEnabled`, `metaControlsEnabled`).
 
 ## Skills
 

@@ -2,7 +2,7 @@
 
 There are two kinds of mod, and they are not the same thing:
 
-- **DeepSteve Mods** — mods on the UI of the DeepSteve platform itself. They live in `mods/`, are **global to the install** (every session loads every mod's `tools.js`), are enabled per browser, and can be published to the marketplace. This guide is about these.
+- **DeepSteve Mods** — mods on the UI of the DeepSteve platform itself. They live in `mods/`, are **global to the install** (one list of which are on, and the `tools.js` of a mod that is on serves every session), and can be published to the marketplace. This guide is about these.
 - **Project Mods** — custom behaviour, like a dashboard, that an agent implements **for one project**. A directory of files, registered to one git repo root and **stored in that repo** at `.deepsteve/mods/<name>/`, visible only when you are looking at that project. It is committed, so it travels with the checkout. See [Project Mods](#project-mods) at the end.
 
 A rule of thumb: if the thing belongs to *deepsteve*, it's a DeepSteve Mod. If it belongs to *what you're building*, it's a Project Mod.
@@ -13,7 +13,58 @@ A rule of thumb: if the thing belongs to *deepsteve*, it's a DeepSteve Mod. If i
 
 Open the **Mods** modal — the toolbar button, `⌘K → Mods`, or `#mods` — to see everything
 available. Toggle the switch on a row to enable or disable it. Mods with
-`enabledByDefault: true` are auto-enabled on first visit.
+`enabledByDefault: true` are turned on the first time the daemon sees them.
+
+Which mods are on is **one list for the whole install**: the daemon's `enabledMods` setting.
+Every browser shows the same mods as on, and a toggle in one reaches the others through the
+`settings` broadcast. Each browser keeps a copy in `localStorage`, but the daemon's list wins on
+load and on every broadcast.
+
+### Backends
+
+A mod's **backend** is its `tools.js`: the MCP tools its `init()` returns, the REST routes its
+`registerRoutes()` adds, and every timer and subscription either one starts. **A mod that is off
+does not run its backend.** The daemon never requires its `tools.js`, so none of it exists:
+agents don't see its tools, its routes 404, and its timers never start.
+
+An expanded mod row with a `tools.js` has a **Backend** switch and a line saying what that
+backend is doing:
+
+- When the mod is **on**, the switch is locked on, because the mod needs its backend.
+- When the mod is **off**, the switch is off unless someone turns it on. Turning it on runs the
+  backend without the mod: the `modBackendsOn` setting. Deploys is the case it exists for.
+  Three shared components need the `app_store` and `live` capabilities its detectors and daily
+  store poll provide, while the Deploys app itself stays off.
+
+**Turning a backend on starts it straight away.** That covers enabling a mod and switching on
+its backend alone: `startWantedBackends()` in `mcp-server.js` requires the `tools.js` and
+registers its tools and routes, so the mod's page finds its routes at once. A 2026-07-28 client
+gets the new tools on its next request, and a 2025-era client gets them in its next session. An
+agent that is already running keeps the tool list it read at startup. **Turning a backend off
+takes effect at the next restart.** Nothing can stop the timers and subscriptions a `tools.js`
+started, so until then the status line reads *Running until the next restart*. Each backend
+gets one start attempt per boot, so an `init()` that threw is not run a second time.
+
+The rules are in `mod-backends.js`. A backend runs when any of these is true:
+
+- **Its mod has no row in the Mods modal.** That means no `mod.json`, or one without a
+  `version`, so nothing could switch it off. `helper-lib` is one: a `tools.js` that other
+  mods' pages call.
+- **`enabledMods` is `null`.** No browser has reported its list since the upgrade, so the
+  daemon cannot know which mods are off and runs them all, as it always did. The first browser
+  to load fills the list in from its `localStorage`, and the list takes effect at the next
+  restart.
+- **The mod is on, or its backend is in `modBackendsOn`.**
+- **A mod in the previous rule `requires` it**, directly or through another mod.
+
+Before `initMCP` runs, the boot turns on any mod that is new to this daemon and ships
+`enabledByDefault`, so its backend runs from its first boot. The ids the daemon has already
+offered live in `knownMods`, which is daemon state and not a setting. A browser used to make
+this decision on its first sight of the mod, through `deepsteve-known-mods`, and the browser
+still does when the daemon has no list yet.
+
+Tests: `test/unit/mod-backends.test.js` covers the rules, and `test/unit/mcp-backends.test.js`
+covers the loader.
 
 ### Browsing (#673)
 
@@ -464,7 +515,10 @@ fails a manifest that declares `tools` (#644).
 
 ### `exports.init(context)`
 
-Called once at server startup. Returns an object mapping tool names to definitions:
+Called once, when the mod's backend starts: at boot if the mod is on, or later in the boot's
+life when it is switched on ([Backends](#backends)). A mod that is off is never required, so
+nothing at a `tools.js`'s top level runs for it either. Returns an object mapping tool names to
+definitions:
 
 ```js
 function init(context) {
@@ -681,7 +735,7 @@ Mod state is stored in localStorage with the following keys:
 
 | Key | Description |
 |---|---|
-| `deepsteve-enabled-mods` | JSON set of enabled mod IDs |
+| `deepsteve-enabled-mods` | JSON set of enabled mod IDs: this browser's copy of the daemon's `enabledMods`, which wins ([Backends](#backends)) |
 | `deepsteve-active-mod-view` | ID of the currently shown fullscreen mod |
 | `deepsteve-panel-visible` | Whether the panel is visible (`"true"` / `"false"`) |
 | `deepsteve-active-panel` | ID of the active panel tab |
@@ -689,7 +743,9 @@ Mod state is stored in localStorage with the following keys:
 | `deepsteve-mod-settings-<modId>` | Per-mod settings object (one key per mod) |
 | `deepsteve-app-quiet` | JSON array of the app IDs you sit in with the chrome gone (#662) |
 
-Panel mods are auto-enabled on first visit (when no mod preferences have been saved yet).
+Panel mods are auto-enabled on first visit (when no mod preferences have been saved yet). The
+daemon's `enabledMods` and `modBackendsOn` settings are the server half; see
+[Backends](#backends).
 
 ## Tasks
 
