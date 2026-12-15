@@ -87,8 +87,9 @@ const HASH_COMMANDS = [
   { id: 'terminal', name: 'terminal', description: 'Open a plain shell tab' },
   { id: 'tab',      name: 'tab',      description: 'Rename current tab',     argument: '<name>' },
   { id: 'close',    name: 'close',    description: 'Close current tab' },
-  // The filter matches descriptions too, so this one names no other command.
-  { id: 'autonomous', name: 'autonomous', description: 'Agent ends its own session when done; dimmed until then' },
+  // Must stay below `close`: the filter matches descriptions too, so `#close` lists this
+  // one as well, and Enter picks the first match.
+  { id: 'autonomous', name: 'autonomous', description: 'Close deepsteve session when finished' },
   { id: 'settings', name: 'settings', description: 'Open settings' },
   { id: 'mods',     name: 'mods',     description: 'Open mods/marketplace' },
 ];

@@ -127,6 +127,13 @@ test('#auto + Enter picks #autonomous from the filtered list', async () => {
   assert.deepStrictEqual(calls, [['autonomous']]);
 });
 
+test('#close + Enter still closes, though #autonomous matches "close" too', async () => {
+  const { calls, key, type } = await setup();
+  type('#close');
+  key('\r');
+  assert.deepStrictEqual(calls, [['close']]);
+});
+
 // ------------------------------------------- #591: the leading-space form works
 //
 // `# terminal` is the muscle-memory form (Claude Code's memory feature uses
