@@ -461,10 +461,15 @@ async function cmdRestart(flags) {
     const body = await control('/api/request-restart', { method: 'POST', timeoutMs: 120000 });
     const result = (body && (body.match(/"result":"([^"]*)"/) || [])[1]) || '';
     if (result !== 'confirmed') {
-      // Two causes, indistinguishable from here: the user dismissed the dialog, or
-      // nobody answered within the server's 60s timeout.
-      say('Restart cancelled.');
-      return;
+      // The same lines and exit codes as ./restart.sh: which way the dialog went decides
+      // whether to ask again, wait, or stop.
+      const why = {
+        declined: ['declined in the browser.', 2],
+        timeout: ['nobody answered the browser dialog within 60s.', 3],
+        superseded: ['a newer restart request replaced this one.', 4],
+      }[result] || ['no answer from the server (not running, or the request failed).', 5];
+      say(`Restart cancelled: ${why[0]}`);
+      process.exit(why[1]);
     }
   }
 

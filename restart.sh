@@ -114,11 +114,24 @@ if [ "$BG" != 1 ]; then
     fi
 
     # Default path: ask the browser(s) for confirmation before restarting.
+    # The server says which way the dialog went; each outcome gets its own line and exit
+    # code, so a caller (often an agent) knows whether to ask again, wait, or stop.
     RESULT=$(curl -s -m 120 "${AUTH_HEADER[@]}" -X POST "$(ds_url)/api/request-restart" 2>/dev/null | grep -o '"result":"[^"]*"' | cut -d'"' -f4)
-    if [ "$RESULT" != "confirmed" ]; then
-        echo "Restart cancelled."
-        exit 0
-    fi
+    case "$RESULT" in
+        confirmed) ;;
+        declined)
+            echo "Restart cancelled: declined in the browser."
+            exit 2 ;;
+        timeout)
+            echo "Restart cancelled: nobody answered the browser dialog within 60s."
+            exit 3 ;;
+        superseded)
+            echo "Restart cancelled: a newer restart request replaced this one."
+            exit 4 ;;
+        *)
+            echo "Restart cancelled: no answer from the server (not running, or the request failed)."
+            exit 5 ;;
+    esac
 
     nohup "$0" --bg "$SCRIPT_DIR" $([ "$REFRESH" = 1 ] && echo --refresh) >/dev/null 2>&1 &
     disown

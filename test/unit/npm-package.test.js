@@ -165,8 +165,33 @@ test('the CLI never restarts the daemon without a confirmation', () => {
     'the CLI must ask the browser to confirm a restart, as ./restart.sh does');
   assert.ok(cli.includes('/api/restart-prompt'),
     'the --force path must read the server-owned prompt text so the session count is real');
-  assert.ok(cli.includes('Restart cancelled.'),
+  assert.ok(cli.includes('Restart cancelled: '),
     'a declined or unanswered confirmation must abort the restart');
+});
+
+test('a restart that does not happen says why, with the same line and exit code from ./restart.sh and the CLI', () => {
+  // The server answers declined / timeout / superseded; the scripts used to fold all of them,
+  // and a dead server, into one "Restart cancelled." — so an agent could not tell "the user
+  // said no" from "nobody was at the screen". Runs restart.sh's own case block under bash.
+  const sh = fs.readFileSync(path.join(REPO, 'restart.sh'), 'utf8');
+  const block = sh.match(/case "\$RESULT" in[\s\S]*?\n\s*esac/);
+  assert.ok(block, 'restart.sh has a case on the server\'s result');
+  const cli = fs.readFileSync(path.join(REPO, pkg.bin.deepsteve), 'utf8');
+  const { spawnSync } = require('child_process');
+  const cases = [['declined', 2], ['timeout', 3], ['superseded', 4], ['', 5], ['garbage', 5]];
+  const seen = new Set();
+  for (const [result, code] of cases) {
+    const r = spawnSync('bash', ['-c', `RESULT="$1"\n${block[0]}\necho RESTARTING`, 'x', result], { encoding: 'utf8' });
+    assert.strictEqual(r.status, code, `exit code for ${JSON.stringify(result)}`);
+    const line = r.stdout.trim();
+    assert.match(line, /^Restart cancelled: .+/, `a reason for ${JSON.stringify(result)}`);
+    seen.add(line);
+    const reason = line.slice('Restart cancelled: '.length);
+    assert.ok(cli.includes(`'${reason}', ${code}]`), `the CLI says "${reason}" with exit ${code} too`);
+  }
+  assert.strictEqual(seen.size, 4, 'four different reasons');
+  const ok = spawnSync('bash', ['-c', `RESULT=confirmed\n${block[0]}\necho RESTARTING`], { encoding: 'utf8' });
+  assert.strictEqual(ok.stdout.trim(), 'RESTARTING', 'confirmed falls through to the restart');
 });
 
 test('the CLI runs the deployed entry points through their own shebang', () => {

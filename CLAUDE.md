@@ -18,7 +18,7 @@ Plain Node, no build step: Express + `ws` backend, vanilla ES modules on the fro
 
 Use `--refresh` when changes affect anything the browser loads (frontend JS/CSS/HTML, server endpoints, settings). Plain `./restart.sh` only restarts the server process — open browser tabs just silently reconnect their WebSocket, so they keep running old frontend code and won't see new server-side behavior until the page is reloaded. It re-execs itself with `nohup`, so the terminal returns immediately.
 
-**`Restart cancelled.` has two causes.** `./restart.sh` first POSTs to `/api/request-restart`, which shows a confirm dialog in the browser. The script prints `Restart cancelled.` and exits if either (a) the user actively dismissed the dialog, or (b) nobody responded within the 60s timeout. Don't assume it was an explicit rejection — the user may have been away from the screen. Ask them to retry or confirm when they're ready rather than silently giving up.
+**`Restart cancelled: …` says why.** `./restart.sh` first POSTs to `/api/request-restart`, which shows a confirm dialog in the browser. A restart that doesn't happen exits non-zero with the reason: `declined in the browser` (2) — the user said no, don't retry; `nobody answered … within 60s` (3) — they may be away, so ask, or use `--force` below if they asked for the restart; `a newer restart request replaced this one` (4); `no answer from the server` (5).
 
 **`--force` skips the in-app modal (#504).** When you can't (or don't want to) confirm in the browser, `--force` moves acceptance to **Claude Code's own permission prompt** for the command instead. It is a deliberate two-step so the user sees the blast radius before accepting:
 

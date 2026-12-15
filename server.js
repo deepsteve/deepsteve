@@ -8116,12 +8116,9 @@ app.post('/api/request-restart', (req, res) => {
     return res.json({ result: 'confirmed' });
   }
 
-  // Cancel any pending request from a prior (killed) curl
-  if (restartState) {
-    log(`[restart] cancelling stale pending request`);
-    clearTimeout(restartState.timeout);
-    restartState = null;
-  }
+  // A request still pending is replaced, and told so: its curl may still be waiting, and an
+  // answer is what lets it say why it gave up rather than hang to its own timeout.
+  if (restartState) restartState.resolve('superseded');
 
   const timeout = setTimeout(() => {
     log(`[restart] timed out after 60s, no browser response`);
