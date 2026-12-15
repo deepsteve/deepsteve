@@ -802,9 +802,11 @@ function TasksPanel() {
         <div style={{ fontSize: 14, fontWeight: 600, color: '#f0f6fc', marginBottom: 8, display: 'flex', alignItems: 'center' }}>
           <span>
             Tasks
+            {/* Pending plus in-progress, so "open" — list_tasks' word for the same set. Labelled
+                "pending", it disagreed with the pending chip whenever a task was in progress. */}
             {inScope.length > 0 && (
               <span style={{ fontSize: 12, color: '#8b949e', fontWeight: 400, marginLeft: 6 }}>
-                {inScope.filter(t => t.status !== 'done').length} pending
+                {inScope.filter(t => t.status !== 'done').length} open
               </span>
             )}
           </span>
