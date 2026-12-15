@@ -36,6 +36,7 @@ import { init as initShortcutsHelp, setEnabled as setShortcutsHelpEnabled, setSh
 import { init as initScheduledHistory, open as openScheduledHistory, refresh as refreshScheduledHistory } from './scheduled-history.js';
 import { init as initTimecardPresence, setEnabled as setTimecardPresenceEnabled } from './timecard-presence.js';
 import { init as initProgressBar, start as progressStart, done as progressDone } from './progress-bar.js';
+import { tabAwayTarget } from './tab-away.js';
 import { init as initHashCommands, beforeSend as hashCommandsBeforeSend, setWaitingForInput as setHashCommandsWaiting, setEnabled as setHashCommandsEnabled, dismiss as dismissHashCommands } from './hash-commands.js';
 import { init as initOverviewMode, setEnabled as setOverviewModeEnabled, setShortcut as setOverviewModeShortcut, setDefaultLayout as setOverviewDefaultLayout, toggle as toggleOverviewMode, isOverviewActive, getLayout as getOverviewLayout, updateFocus as updateOverviewFocus, onTabsReordered as onOverviewTabsReordered, syncToContext as syncOverviewToContext, tiledIds as overviewTiledIds, refreshLabels as refreshOverviewLabels } from './overview-mode.js';
 import { init as initTerminalSearch, attachSearchAddon, closeIfOpen as closeTerminalSearch } from './terminal-search.js';
@@ -2194,6 +2195,8 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
           if (sess) {
             sess.worktree = msg.worktree || null;
             sess.autopilot = !!msg.autopilot;
+            // What a view's `autonomous` rule and its toggle read.
+            sess.autonomous = !!msg.autonomous;
             sess.mergeBlock = msg.mergeBlock || null;
             sess.projectAgent = msg.projectAgent || null;
             sess.slot = msg.slot || null;
@@ -2288,7 +2291,14 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
       } else if (msg.type === 'autonomous') {
         // `#autonomous` took effect, or the agent stopped without closing its session.
         const entry = [...sessions.entries()].find(([, s]) => s.ws === ws);
-        if (entry) TabManager.updateAutonomous(entry[0], !!msg.autonomous);
+        if (entry) {
+          const [sid, s] = entry;
+          s.autonomous = !!msg.autonomous;
+          TabManager.updateAutonomous(sid, s.autonomous);
+          if (s.autonomous && sid === activeId) tabAwayFromAutonomous(sid);
+          // A view's `autonomous` rule hides it or brings it back, and its toggle recounts.
+          notifyTabsChanged();
+        }
       } else if (msg.type === 'state') {
         const entry = [...sessions.entries()].find(([, s]) => s.ws === ws);
         if (entry) {
@@ -3465,6 +3475,25 @@ function renderViewRows() {
 /**
  * Switch to a specific session tab
  */
+/**
+ * The tab you are on was just marked autonomous: go to the nearest tab before it in the strip
+ * that is on screen and not autonomous, else the nearest after it (tab-away.js). With none, stay;
+ * the filter pass that follows takes the tab off screen if the selected view leaves autonomous
+ * tabs out, which is the project's empty state. Only from a tab that is what you are looking
+ * at: over an app, overview mode, a view's cards or task board, or a decision, switching would
+ * take that away from you.
+ */
+function tabAwayFromAutonomous(id) {
+  if (ModManager.isModViewVisible() || isOverviewActive() || ViewCards.isUp() || ViewTasks.isUp()
+    || DecisionMode.isDecisionModeActive()) return;
+  const onScreen = (x) => {
+    const el = document.getElementById('tab-' + x);
+    return !!el && !el.classList.contains('context-hidden') && !el.classList.contains('decision-hidden');
+  };
+  const target = tabAwayTarget(getAllTabIds(), id, (x) => onScreen(x) && !sessions.get(x)?.autonomous);
+  if (target) switchTo(target);
+}
+
 function switchTo(id) {
   // A view's cards grid or task board covers the terminals; any tab switched to is what you
   // look at next.
@@ -5785,7 +5814,7 @@ async function init() {
       const s = sessions.get(id);
       // `projectAgent`: a long-lived agent a project owns (GitHub Webhooks' Work). Its kind is
       // still 'agent', so view rules match it like any agent; the strip can hide it on its own.
-      return s ? { cwd: s.cwd || null, name: s.name || '', kind: tabKind(s), views: s.views, projectAgent: !!s.projectAgent, slot: s.slot || null, worktree: s.worktree || null } : null;
+      return s ? { cwd: s.cwd || null, name: s.name || '', kind: tabKind(s), views: s.views, projectAgent: !!s.projectAgent, slot: s.slot || null, worktree: s.worktree || null, autonomous: !!s.autonomous } : null;
     },
     setTabViews: (id, views) => {
       const s = sessions.get(id);
@@ -5797,6 +5826,7 @@ async function init() {
     getActiveTabCwd: () => (activeId ? sessions.get(activeId)?.cwd || null : null),
     applyFilter: (opts) => refreshContextFilter(opts),
     countProjectAgents: (ctx) => [...sessions.values()].filter(s => s.projectAgent && s.projectAgent.contextId === ctx.id).length,
+    countAutonomous: (ctx) => [...sessions.values()].filter(s => s.autonomous && contextsForCwd(s.cwd).some(c => c.id === ctx.id)).length,
     isSuspended: () => DecisionMode.isDecisionModeActive(),
     showToast: (text) => showToast(text),
     // The view list changed, or an additive view was switched. applyFilter() redraws the view

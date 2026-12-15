@@ -42,6 +42,12 @@
  * by view-tasks.js, which this module answers with tasksFor(). A view is one or the other: a
  * view with `tasks` has no cards.
  *
+ * A selectable view may also carry `autonomousToggle`: the view leaves the project's autonomous
+ * tabs (`#autonomous`) out, filed into it or not, and a button at the head of the strip, drawn
+ * here, counts them and shows them while it is pressed. Pressed is per window and per project,
+ * and a reload starts unpressed. (The `autonomous` rule field is the general matcher; it cannot
+ * do this alone, because a filing beats the rules.)
+ *
  * Two pieces of chrome, both host-owned:
  *   - #views-toggle: the collapsed form (the default). The first child of #tabs-list-wrapper,
  *     so it sits immediately before the first tab — above it in vertical layout, left of it
@@ -85,6 +91,9 @@ let selection = loadSelection();
 let expanded = loadExpanded();
 let agentsHidden = loadAgentsHidden();
 let additiveOff = loadAdditiveOff();
+// Projects whose autonomous tabs the selected view's toggle is showing, by context id. Memory
+// only: it is a look at them, not a way of working, so a reload starts with them hidden again.
+const autonomousShownBy = {};
 
 function loadSelection() {
   try { return JSON.parse(sessionStorage.getItem(SELECT_KEY)) || {}; } catch { return {}; }
@@ -130,6 +139,18 @@ export function setProjectAgentsHidden(ctx, hidden) {
   if (hidden) agentsHidden[ctx.id] = true;
   else delete agentsHidden[ctx.id];
   try { localStorage.setItem(AGENTS_HIDDEN_KEY, JSON.stringify(agentsHidden)); } catch { /* private mode */ }
+  cb.applyFilter?.();
+  render();
+}
+
+/** Is `ctx`'s autonomous toggle pressed — its autonomous tabs shown in the view that has one? */
+export const autonomousShown = (ctx) => !!(ctx && autonomousShownBy[ctx.id]);
+
+/** Press or release `ctx`'s autonomous toggle. One filter pass, which ends in render(). */
+export function setAutonomousShown(ctx, shown) {
+  if (!ctx) return;
+  if (shown) autonomousShownBy[ctx.id] = true;
+  else delete autonomousShownBy[ctx.id];
   cb.applyFilter?.();
   render();
 }
@@ -201,8 +222,9 @@ function mergeViews(list) {
       cur.launcher = cur.launcher || !!v.launcher;
       cur.cards = cur.cards || !!v.cards;
       cur.tasks = cur.tasks || !!v.tasks;
+      cur.autonomousToggle = cur.autonomousToggle || !!v.autonomousToggle;
     } else {
-      bySlug.set(v.slug, { slug: v.slug, name: v.name, icon: v.icon || '', ids: v.global ? [] : [v.id], rules, global: !!v.global, footer, header, additive: !!v.additive, slot: v.slot || null, launcher: !!v.launcher, cards: !!v.cards, tasks: !!v.tasks });
+      bySlug.set(v.slug, { slug: v.slug, name: v.name, icon: v.icon || '', ids: v.global ? [] : [v.id], rules, global: !!v.global, footer, header, additive: !!v.additive, slot: v.slot || null, launcher: !!v.launcher, cards: !!v.cards, tasks: !!v.tasks, autonomousToggle: !!v.autonomousToggle });
     }
   }
   return [...bySlug.values()];
@@ -243,6 +265,9 @@ export function cardsFor(ctx) {
 
 /** The selected view of `ctx` when it has a task board (view-tasks.js), else null. */
 export const tasksFor = (ctx) => selectedWith(ctx, 'tasks');
+
+/** The selected view of `ctx` when it has the autonomous toggle, else null. */
+export const autonomousToggleFor = (ctx) => selectedWith(ctx, 'autonomousToggle');
 
 /** Does this tab hold `ctx`'s slot right now? Its marker names the project and the role. */
 export const holdsSlot = (info, ctx) =>
@@ -287,6 +312,7 @@ export const inWorktree = (info) => !!info.worktree || /\/\.claude\/worktrees\/[
 /** One rule: EVERY field it states must match (any entry within a field). */
 export function ruleMatches(rule, info) {
   if (typeof rule.worktree === 'boolean' && inWorktree(info) !== rule.worktree) return false;
+  if (typeof rule.autonomous === 'boolean' && !!info.autonomous !== rule.autonomous) return false;
   if (rule.names) {
     const name = String(info.name || '').toLowerCase();
     if (!rule.names.some(n => name.includes(n))) return false;
@@ -328,6 +354,10 @@ export function tabInView(id, ctx) {
   if (!ctx || suspended()) return true;
   const info = cb.getTabInfo?.(id);
   if (info && info.projectAgent && projectAgentsHidden(ctx)) return false;
+  // A view with the autonomous toggle shows the project's autonomous tabs exactly while it is
+  // pressed. Not left to its rules: a tab opened while the view is selected is FILED into it,
+  // a filing beats the rules, and that is every tab you open in the view you work in.
+  if (info && info.autonomous && autonomousToggleFor(ctx)) return autonomousShown(ctx);
   // The slot's holder has its place in every view, like the slot itself.
   if (holdsSlot(info, ctx)) return true;
   const slug = selectedSlug(ctx);
@@ -662,12 +692,16 @@ export function render() {
   // The project-agents chip appears only for a project that has one (GitHub Webhooks' Work).
   const agentCount = show ? (cb.countProjectAgents?.(ctx) || 0) : 0;
   const agentsOff = projectAgentsHidden(ctx);
-  const sig = JSON.stringify([show, ctx?.id, slug, open, agentCount, agentsOff,
+  const autoView = show ? autonomousToggleFor(ctx) : null;
+  const autoCount = autoView ? (cb.countAutonomous?.(ctx) || 0) : 0;
+  const autoShown = autonomousShown(ctx);
+  const sig = JSON.stringify([show, ctx?.id, slug, open, agentCount, agentsOff, !!autoView, autoCount, autoShown,
     list.map(v => [v.slug, v.name, v.icon, v.additive, v.additive && isAdditiveOn(v.slug), v.launcher, v.cards])]);
   if (sig === lastSig) return;
   lastSig = sig;
 
   renderLauncher(show ? launcherFor(ctx) : null);
+  renderAutonomousToggle(autoView, ctx, autoCount, autoShown);
 
   const selectable = list.filter(v => !v.additive);
   const additive = list.filter(v => v.additive);
@@ -748,6 +782,62 @@ function renderLauncher(view) {
     }
   }
   if (text) text.textContent = label;
+}
+
+// The autonomous toggle's mark: a dotted circle, the hands-off tab it counts.
+const AUTONOMOUS_GLYPH = '◌';
+let autoToggleEl = null;
+
+/**
+ * #view-autonomous-tab: a tab-shaped button at the head of the strip, like the cards superview
+ * (view-cards.js) — in #tabs-list-wrapper, outside #tabs-list, so no walk of the strip counts it.
+ * Pressed is `.pressed`, never `.active`: TabManager.setActive() clears that off every `.tab`.
+ */
+function ensureAutonomousToggle() {
+  if (autoToggleEl && autoToggleEl.isConnected) return autoToggleEl;
+  const wrapper = document.getElementById('tabs-list-wrapper');
+  const list = document.getElementById('tabs-list');
+  if (!wrapper || !list) return null;
+  autoToggleEl = document.createElement('div');
+  autoToggleEl.id = 'view-autonomous-tab';
+  autoToggleEl.className = 'tab view-autonomous-tab hidden';
+  autoToggleEl.setAttribute('role', 'button');
+  // .tab-icon shows only in the collapsed rail, where the label and glyph do not (styles.css).
+  const icon = document.createElement('span');
+  icon.className = 'tab-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = AUTONOMOUS_GLYPH;
+  const glyph = document.createElement('span');
+  glyph.className = 'view-autonomous-glyph';
+  glyph.setAttribute('aria-hidden', 'true');
+  glyph.textContent = AUTONOMOUS_GLYPH;
+  const label = document.createElement('span');
+  label.className = 'tab-label';
+  label.textContent = 'Autonomous';
+  const count = document.createElement('span');
+  count.className = 'view-autonomous-count';
+  autoToggleEl.append(icon, glyph, label, count);
+  autoToggleEl.addEventListener('click', () => {
+    const ctx = activeContext();
+    setAutonomousShown(ctx, !autonomousShown(ctx));
+  });
+  // Ahead of the orchestrator's slot when tab-slot.js has drawn it, else of the first tab.
+  const slot = document.getElementById('tab-slot');
+  wrapper.insertBefore(autoToggleEl, slot && slot.parentNode === wrapper ? slot : list);
+  return autoToggleEl;
+}
+
+function renderAutonomousToggle(view, ctx, count, shown) {
+  const el = view ? ensureAutonomousToggle() : autoToggleEl;
+  if (!el) return;
+  el.classList.toggle('hidden', !view);
+  if (!view) return;
+  el.classList.toggle('pressed', shown);
+  el.classList.toggle('empty', count === 0);
+  el.setAttribute('aria-pressed', shown ? 'true' : 'false');
+  const n = `${count} autonomous tab${count === 1 ? '' : 's'}`;
+  el.title = shown ? `Hide the ${n} in ${ctx.name}` : `Show the ${n} in ${ctx.name}`;
+  el.children[3].textContent = String(count);
 }
 
 function onLaunchClick() {

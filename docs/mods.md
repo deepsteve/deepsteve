@@ -1676,7 +1676,7 @@ Expanded/collapsed is a browser-wide preference; the selected view is per window
 ```
 
 - **The slug is the identity.** Lowercase letters, digits and dashes; `all` is reserved. A tab's filings, the selected view and the spawn tools' `view` param all name it, so a rename changes `name` and never the slug. A project spanning several repos that each define `marketing` has **one** Marketing view: the client merges them (name and icon from the first by order, rules unioned).
-- **`names`**: case-insensitive substrings of the tab's name. **`paths`**: folders relative to the view's repo (`"."` is the whole repo); the tab's cwd must be inside one, and a worktree under `.claude/worktrees/<name>/` counts as its repo. A path outside the repo is dropped — and a rule that loses a field it stated is dropped *whole*, so a bad path never widens a rule. **`kinds`**: `agent`, `terminal`, `display-tab`, `project-mod`, `mod-tab`. **`worktree`**: `true` for a tab working in a worktree (a worktree session, or a tab whose cwd is inside `.claude/worktrees/<name>/`), `false` for one that isn't.
+- **`names`**: case-insensitive substrings of the tab's name. **`paths`**: folders relative to the view's repo (`"."` is the whole repo); the tab's cwd must be inside one, and a worktree under `.claude/worktrees/<name>/` counts as its repo. A path outside the repo is dropped — and a rule that loses a field it stated is dropped *whole*, so a bad path never widens a rule. **`kinds`**: `agent`, `terminal`, `display-tab`, `project-mod`, `mod-tab`. **`worktree`**: `true` for a tab working in a worktree (a worktree session, or a tab whose cwd is inside `.claude/worktrees/<name>/`), `false` for one that isn't. **`autonomous`**: `true` for a tab marked `#autonomous` that has not stopped since, `false` for any other ([sessions.md](sessions.md#autonomous)).
 - **No `match` at all is a manual view**: it holds exactly the tabs filed into it.
 
 ### DeepSteve-wide views, footers and headers
@@ -1750,6 +1750,18 @@ Three flags belong to the view you look **at**, so they are dropped from an addi
 - **`cards: true`** puts a **superview** at the head of the strip: `#view-cards-tab`, in `#tabs-list-wrapper` after `#views-toggle` and before `#tab-slot`, with the ▦ mark, the view's name and a count. Pressing it raises `#view-cards` over `#terminals`, a grid with one card per **agent** tab in the view (the strip as filtered, members only, so a slot holder kept in every view is not a card unless it was filed). Each card shows the tab's name and its **first prompt**. Clicking a card opens that tab the way clicking the tab would. While the grid is up no real tab reads as active, the terminal under it has lost focus, and the view footer is hidden. Switching to any tab, or selecting another view or project, takes the grid down. A reload starts with it down.
 - **The first prompt** is `GET /api/project-views/cards?ids=a,b` → `{prompts: {[id]: {prompt, supported}}}` (`mods/project-mods/view-cards.js`). It is the first user text in the session's Claude Code transcript that `transcript-view.js` does not flag as meta, which rules out slash commands such as an inherited `/rc`, caveats, hook output, sidechains and compaction summaries. Only the head is read (four 512 KB windows at most). A found prompt is cached for good, keyed by transcript file. A tab with no prompt yet is asked about again every 5s while the grid is up. Claude-only: any other agent answers `supported: false`, and its card says so.
 - Code: `launcherFor()` / `cardsFor()` / `isMember()` in `project-views.js`. The superview is `public/js/view-cards.js`, which imports neither views module (`app.js` injects the card list and `switchTo()` calls `dismiss()`). Tests: `test/unit/view-cards.test.js`, plus launcher cases in `project-views-client.test.js`.
+
+### Autonomous toggle
+
+```jsonc
+// ~/.deepsteve/views/autonomous.json — every tab but the autonomous ones, which stay one click away
+{ "name": "Autonomous", "match": [{ "autonomous": false }], "autonomousToggle": true }
+```
+
+- **`autonomousToggle: true`** is a fourth flag of the view you look **at** (dropped from an additive view), and shows only while its view is selected: `#view-autonomous-tab`, a tab-shaped button at the head of the strip (`project-views.js` draws it, outside `#tabs-list` like the cards tab), marked ◌, labelled **Autonomous**, with the number of the project's autonomous tabs in this window. It fades at zero.
+- **The flag does the hiding**, not the rule: in a view with it, an autonomous tab is shown exactly while the toggle is pressed (`tabInView()`), filed into the view or not. A tab opened while a view is selected is filed into it and a filing beats the rules, so a rule alone would hide none of the tabs you opened in the view you work in. The rule in the example only decides which other tabs are in.
+- **Pressing it** shows them, and pressing again hides them. Pressed is `.pressed`, never `.active`, which `TabManager.setActive()` clears off every `.tab`. It is per window and per project, in memory: a reload starts with them hidden.
+- An agent that stops without closing itself is no longer autonomous, so it comes back into the view on its own; see [sessions.md](sessions.md#autonomous) for that and for the tab-away when the tab you are on turns autonomous.
 
 ### Task boards
 

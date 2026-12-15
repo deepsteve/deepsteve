@@ -207,8 +207,27 @@ Three rules:
   `autonomousWorkedSince()` asks for a spinner frame after `autonomousAt`. An agent with no
   `screenMarkers` has no spinner, and any edge counts for it.
 
+**Typed again, it is the way back.** `toggleAutonomous()` (the route's whole body) turns the flag
+off at once on a session that has it, and sends "Don't close your deepsteve session when done
+after all." mid-turn: the agent was told to close itself, and would still do it.
+
 In memory only, like `asking`, and carried on the reconnect payload so a reload keeps the dim.
-Tests: the autonomous cases in `test/unit/prompt-delivery.test.js`.
+`list_sessions` rows carry it as `autonomous`.
+
+In the browser it is more than a dim:
+- **The tab you are on is left.** When it turns autonomous, `tabAwayFromAutonomous()` (app.js)
+  switches to the nearest tab before it in the strip that is on screen and not autonomous, else
+  the nearest after it (`tab-away.js`). Nothing records the last tab you saw, so strip order
+  stands in. With none, it stays; a view that leaves autonomous tabs out then hides it, which is
+  the project's empty state. Not while an app, overview mode, a cards grid, a task board or a
+  decision is in front: switching would take that away.
+- **Views can match on it**, with the `autonomous` rule field, and a view with
+  `autonomousToggle` counts the project's autonomous tabs at the head of the strip
+  ([mods.md](mods.md#autonomous-toggle)). An agent that stops comes back into such a view by
+  itself, because the flag is what the rule reads.
+
+Tests: the autonomous cases in `test/unit/prompt-delivery.test.js`, `test/unit/tab-away.test.js`,
+and the autonomous cases in `test/unit/project-views-client.test.js`.
 
 ## Shutdown, scrollback, and plain terminal tabs
 

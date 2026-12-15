@@ -3508,6 +3508,30 @@ function autonomousWorkedSince(e) {
   return (e.lastSpinnerTime || 0) > e.autonomousAt;
 }
 
+// `#autonomous`, POST /api/shells/:id/autonomous. Returns whether the session is now headed
+// for autonomous.
+//
+// Off → on: tell the agent to close its session when done, mid-turn, so it reaches a working
+// agent the way a person typing does. The flag goes on when the prompt is typed, not now: a
+// delivery held behind a dialog is an agent waiting for input, and that must not draw dimmed.
+//
+// On → off, the same command typed again: the flag goes off at once, and the agent is told to
+// stay open, because it was told to close itself and would still do it.
+const AUTONOMOUS_PROMPT = 'Close your deepsteve session when done.';
+const AUTONOMOUS_OFF_PROMPT = "Don't close your deepsteve session when done after all.";
+function toggleAutonomous(e, id) {
+  if (e.autonomous) {
+    setAutonomous(e, id, false);
+    deliverPromptWhenReady(id, AUTONOMOUS_OFF_PROMPT, { midTurn: true });
+    return false;
+  }
+  deliverPromptWhenReady(id, AUTONOMOUS_PROMPT, {
+    midTurn: true,
+    onDeliver: () => { const x = shells.get(id); if (x) setAutonomous(x, id, true); },
+  });
+  return true;
+}
+
 // --- Asking: which waiting sessions are showing a dialog ---
 // A waiting Claude session is either at its empty composer (it finished) or showing a
 // permission / AskUserQuestion / plan-approval dialog (it is asking). The classifier
@@ -6575,20 +6599,14 @@ app.post('/api/shells/:id/autopilot', (req, res) => {
   res.json({ id: req.params.id, autopilot: entry.autopilot });
 });
 
-// `#autonomous`: tell the agent to close its session when done, and mark it autonomous
-// (setAutonomous). Mid-turn, so it reaches a working agent the way a person typing does.
-// The flag goes on when the prompt is typed, not now: a delivery held behind a dialog is
-// an agent waiting for input, and that must not draw dimmed.
-const AUTONOMOUS_PROMPT = 'Close your deepsteve session when done.';
+// `#autonomous` (toggleAutonomous above).
 app.post('/api/shells/:id/autonomous', (req, res) => {
   const id = req.params.id;
-  if (!shells.get(id)) return res.status(404).json({ error: 'Shell not found' });
-  deliverPromptWhenReady(id, AUTONOMOUS_PROMPT, {
-    midTurn: true,
-    onDeliver: () => { const e = shells.get(id); if (e) setAutonomous(e, id, true); },
-  });
-  log(`[API] autonomous requested for ${id}`);
-  res.json({ id, queued: true });
+  const e = shells.get(id);
+  if (!e) return res.status(404).json({ error: 'Shell not found' });
+  const on = toggleAutonomous(e, id);
+  log(`[API] autonomous ${on ? 'requested' : 'turned off'} for ${id}`);
+  res.json({ id, autonomous: on, queued: true });
 });
 
 app.get('/api/shells/:id/state', (req, res) => {

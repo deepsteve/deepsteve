@@ -258,6 +258,21 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
 #app-container.vertical-layout.icon-rail .view-cards-tab .view-cards-glyph,
 #app-container.vertical-layout.icon-rail .view-cards-tab .view-cards-count { display: none; }
 
+/* #view-autonomous-tab (project-views.js), for a view with `autonomousToggle`: the same tab shape,
+   counting the project's autonomous tabs and showing them in the view while pressed. Pressed is
+   .pressed, because TabManager.setActive() clears .active off every .tab. With none it fades. */
+#view-autonomous-tab.hidden { display: none; }
+.tab.view-autonomous-tab { flex-shrink: 0; min-width: 0; margin-right: 4px; }
+.tab.view-autonomous-tab.empty { opacity: 0.5; }
+.tab.view-autonomous-tab.pressed { background: var(--ds-bg-tertiary); color: var(--ds-text-primary); }
+.view-autonomous-tab .view-autonomous-glyph { font-size: 11px; color: var(--ds-text-secondary); }
+.view-autonomous-tab.pressed .view-autonomous-glyph { color: var(--ds-accent-blue); }
+.view-autonomous-tab .view-autonomous-count { flex-shrink: 0; padding: 0 5px; border-radius: 8px; font-size: 11px; background: var(--ds-bg-secondary); color: var(--ds-text-secondary); }
+#app-container.vertical-layout .tab.view-autonomous-tab { margin-right: 0; margin-bottom: 4px; padding-right: 12px; }
+#app-container.vertical-layout .view-autonomous-tab .view-autonomous-count { margin-left: auto; }
+#app-container.vertical-layout.icon-rail .view-autonomous-tab .view-autonomous-glyph,
+#app-container.vertical-layout.icon-rail .view-autonomous-tab .view-autonomous-count { display: none; }
+
 #view-cards { position: absolute; inset: 0; z-index: 13; box-sizing: border-box; overflow-y: auto; padding: 20px 24px; background: var(--ds-bg-primary); color: var(--ds-text-primary); }
 #view-cards.hidden { display: none; }
 #view-cards .view-cards-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px; }

@@ -185,10 +185,11 @@ test('rows carry get_session_info\'s field names plus project and self', async (
   const row = p.sessions.find((s) => s.id === 'sess-a');
 
   assert.deepStrictEqual(Object.keys(row).sort(), [
-    'agentType', 'cwd', 'createdAt', 'id', 'lastActivity', 'name',
+    'agentType', 'autonomous', 'cwd', 'createdAt', 'id', 'lastActivity', 'name',
     'mergeBlocked', 'project', 'repoRoot', 'self', 'state', 'summary', 'task', 'windowId', 'worktree',
   ].sort());
   assert.strictEqual(row.mergeBlocked, false, 'a session that has never merged is not blocked');
+  assert.strictEqual(row.autonomous, false, 'a session nobody marked #autonomous is not');
   assert.strictEqual(row.state, 'idle', 'state comes from sessionInputState');
   assert.strictEqual(row.agentType, 'claude');
   assert.ok(!('runningCommand' in row), 'runningCommand costs a process lookup per row — omitted on purpose');

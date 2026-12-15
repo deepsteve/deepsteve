@@ -111,7 +111,7 @@ function makeHarness({ agentType = 'claude', waitingForInput = true, screen = 'u
   const detector = sourceBetween('function stripEscapeSequences', 'function wireShellOutput');
   vm.runInNewContext(`${delivery}
 ${detector}
-result = { deliverPromptWhenReady, reclassifyWaiting, computeWaiting, setAutonomous, PROMPT_READY_DEADLINE_MS }`, context);
+result = { deliverPromptWhenReady, reclassifyWaiting, computeWaiting, setAutonomous, toggleAutonomous, PROMPT_READY_DEADLINE_MS }`, context);
 
   const h = {
     ...context.result,
@@ -724,16 +724,14 @@ test('a dialog that really is unreadable is reported, one settle later', async (
 
 // --- autonomous: `#autonomous` dims a tab until the agent stops -------------
 //
-// POST /api/shells/:id/autonomous delivers its prompt mid-turn and turns the flag on in
-// onDeliver; setWaiting turns it off on the next working→waiting edge. These run that
-// pairing against the real delivery and the real setWaiting.
+// POST /api/shells/:id/autonomous is toggleAutonomous: it delivers its prompt mid-turn and
+// turns the flag on in onDeliver; setWaiting turns it off on the next working→waiting edge.
+// These run that pairing against the real delivery and the real setWaiting.
 
 const AUTONOMOUS_TEXT = 'Close your deepsteve session when done.';
+const AUTONOMOUS_OFF_TEXT = "Don't close your deepsteve session when done after all.";
 const autonomy = (h) => h.broadcasts.filter((b) => b.type === 'autonomous').map((b) => b.autonomous);
-const deliverAutonomous = (h) => h.deliverPromptWhenReady(ID, AUTONOMOUS_TEXT, {
-  midTurn: true,
-  onDeliver: () => h.setAutonomous(h.entry, ID, true),
-});
+const deliverAutonomous = (h) => h.toggleAutonomous(h.entry, ID);
 
 test('autonomous: on when the prompt is typed, off when the agent stops after working', async () => {
   const h = makeHarness({ waitingForInput: true, screen: 'waiting' });
@@ -774,4 +772,30 @@ test('autonomous: a prompt held behind a dialog does not dim the tab', async () 
   for (let i = 0; i < 3; i++) { h.advance(1000); h.sweep(); await h.runDue(); }
   assert.strictEqual(h.submits.length, 0);
   assert.deepStrictEqual(autonomy(h), [], 'dimmed while the agent waits on a dialog');
+});
+
+test('autonomous: typed again, it goes off at once and tells the agent to stay open', async () => {
+  const h = makeHarness({ waitingForInput: true, screen: 'waiting' });
+  h.entry.loading = false;
+  h.entry.composerLines = COMPOSER.EMPTY_COMPOSER;
+  assert.strictEqual(deliverAutonomous(h), true);
+  await h.runDue();
+  h.advance(100);
+  h.setScreen('working');
+  h.sweep();
+  assert.deepStrictEqual(autonomy(h), [true]);
+
+  // The person changes their mind mid-turn. Off now, not when the words land: the tab is
+  // theirs again the moment they ask.
+  assert.strictEqual(deliverAutonomous(h), false);
+  assert.deepStrictEqual(autonomy(h), [true, false]);
+  assert.strictEqual(h.entry.autonomous, false);
+  await h.runDue();
+  assert.deepStrictEqual(h.submits.map((x) => x.text), [AUTONOMOUS_TEXT, AUTONOMOUS_OFF_TEXT]);
+
+  // A third time is "on" again: a new request, flag on when it is typed.
+  assert.strictEqual(deliverAutonomous(h), true);
+  await h.runDue();
+  assert.deepStrictEqual(h.submits.map((x) => x.text), [AUTONOMOUS_TEXT, AUTONOMOUS_OFF_TEXT, AUTONOMOUS_TEXT]);
+  assert.deepStrictEqual(autonomy(h), [true, false, true]);
 });

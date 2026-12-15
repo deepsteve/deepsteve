@@ -113,7 +113,7 @@ const flush = () => new Promise(r => setTimeout(r, 0));
  * Fresh module + app.js-side wiring. `tabs` is id → {cwd, name, kind, views}; the callbacks
  * record what the module asked app.js to do.
  */
-async function setup({ views = [V_MKT_A, V_MKT_SITE, V_ANALYTICS, V_MANUAL, V_BETA], ctx = CTX_A, tabs = {}, suspended = false, contexts = [CTX_A, CTX_AS] } = {}) {
+async function setup({ views = [V_MKT_A, V_MKT_SITE, V_ANALYTICS, V_MANUAL, V_BETA], ctx = CTX_A, tabs = {}, suspended = false, contexts = [CTX_A, CTX_AS], cbs = {} } = {}) {
   byId.clear();
   sessionStorage.map.clear();
   localStorage.map.clear();
@@ -156,6 +156,7 @@ async function setup({ views = [V_MKT_A, V_MKT_SITE, V_ANALYTICS, V_MANUAL, V_BE
     isSuspended: () => state.suspended,
     showToast: (t) => state.toasts.push(t),
     launchInView: (slug) => state.launches.push(slug),
+    ...cbs,
   });
   await flush();
   return { mod, state, wrapper, list, bar, appMain, launch };
@@ -696,4 +697,102 @@ test('every contexts / project-mods handler in app.js refreshes the views too', 
 test('project-views.js never imports context-views.js', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../public/js/project-views.js'), 'utf8');
   assert.ok(!/from '\.\/context-views\.js'/.test(src));
+});
+
+// ------------------------------------------------------------------ autonomous
+
+// The view the docs describe: every tab but the autonomous ones, with the toggle that counts them.
+const V_AUTONOMOUS = { id: 'g9', slug: 'autonomous', project: null, global: true, name: 'Autonomous', icon: '', order: 0, match: [{ autonomous: false }], autonomousToggle: true };
+
+const AUTO_TABS = () => ({
+  mine: { cwd: REPO_A, name: 'Claude', kind: 'agent' },
+  shell: { cwd: REPO_A, name: 'zsh', kind: 'terminal' },
+  away: { cwd: REPO_A, name: 'Claude', kind: 'agent', autonomous: true },
+});
+
+test('the autonomous rule matches the flag both ways, and a filing still wins', async () => {
+  const { mod } = await setup({ views: [V_AUTONOMOUS] });
+  const view = mod.viewsForContext(CTX_A).find(v => v.slug === 'autonomous');
+  assert.ok(mod.memberOf({ cwd: REPO_A, name: 'x', kind: 'agent' }, view));
+  assert.ok(!mod.memberOf({ cwd: REPO_A, name: 'x', kind: 'agent', autonomous: true }, view));
+  assert.ok(mod.memberOf({ cwd: REPO_A, name: 'x', kind: 'agent', autonomous: true, views: { autonomous: true } }, view));
+  const only = { rules: [{ autonomous: true, root: null }], slug: 'only' };
+  assert.ok(mod.memberOf({ cwd: REPO_A, name: 'x', autonomous: true }, only));
+  assert.ok(!mod.memberOf({ cwd: REPO_A, name: 'x' }, only));
+});
+
+test('the autonomous toggle shows only while its view is selected, with the project\'s count', async () => {
+  const { mod, wrapper, list } = await setup({ views: [V_AUTONOMOUS, V_MANUAL], tabs: AUTO_TABS(), cbs: { countAutonomous: (ctx) => (ctx.id === 'ctxa' ? 1 : 0) } });
+  mod.render();
+  assert.ok(!wrapper.children.some(c => c.id === 'view-autonomous-tab'), 'not drawn at all in All');
+
+  mod.selectView('autonomous');
+  const el = wrapper.children.find(c => c.id === 'view-autonomous-tab');
+  assert.ok(el, 'drawn into #tabs-list-wrapper');
+  assert.ok(wrapper.children.indexOf(el) < wrapper.children.indexOf(list), 'ahead of the tabs');
+  assert.ok(!el.classList.contains('hidden'));
+  assert.strictEqual(el.children[2].textContent, 'Autonomous');
+  assert.strictEqual(el.children[3].textContent, '1');
+  assert.match(el.title, /^Show the 1 autonomous tab in Alpha$/);
+
+  mod.selectView('launch');
+  assert.ok(el.classList.contains('hidden'), 'a view without the flag');
+  mod.selectView('all');
+  assert.ok(el.classList.contains('hidden'));
+});
+
+test('pressing the toggle shows the autonomous tabs in the view, and pressing again hides them', async () => {
+  const { mod, state, wrapper } = await setup({ views: [V_AUTONOMOUS, V_MANUAL], tabs: AUTO_TABS(), cbs: { countAutonomous: () => 1 } });
+  assert.ok(mod.tabInView('away', CTX_A), 'All shows everything');
+  mod.selectView('autonomous');
+  assert.ok(mod.tabInView('mine', CTX_A));
+  assert.ok(mod.tabInView('shell', CTX_A));
+  assert.ok(!mod.tabInView('away', CTX_A), 'left out by the rule');
+
+  const el = wrapper.children.find(c => c.id === 'view-autonomous-tab');
+  const before = state.filterCalls;
+  el.listeners.click();
+  assert.strictEqual(state.filterCalls, before + 1, 'one filter pass');
+  assert.ok(mod.autonomousShown(CTX_A));
+  assert.ok(mod.tabInView('away', CTX_A), 'shown while pressed');
+  assert.ok(el.classList.contains('pressed'));
+  assert.ok(!el.classList.contains('active'), 'never .active: setActive() clears that off every .tab');
+  assert.strictEqual(el.getAttribute('aria-pressed'), 'true');
+  assert.match(el.title, /^Hide/);
+
+  // Pressed belongs to the view with the toggle: another view keeps its own rules.
+  const manual = { ...AUTO_TABS().away, views: {} };
+  state.tabs.away = manual;
+  mod.selectView('launch');
+  assert.ok(!mod.tabInView('away', CTX_A), 'not filed into Launch, pressed or not');
+  mod.selectView('autonomous');
+
+  el.listeners.click();
+  assert.ok(!mod.autonomousShown(CTX_A));
+  assert.ok(!mod.tabInView('away', CTX_A), 'hidden again');
+  assert.ok(!el.classList.contains('pressed'));
+});
+
+test('a tab filed into the toggle view is still hidden once autonomous, until the toggle is pressed', async () => {
+  // Every tab opened while the view is selected is filed into it, and a filing beats the rules.
+  const tabs = AUTO_TABS();
+  tabs.away.views = { autonomous: true };
+  const { mod, wrapper } = await setup({ views: [V_AUTONOMOUS], tabs, cbs: { countAutonomous: () => 1 } });
+  mod.selectView('autonomous');
+  assert.ok(!mod.tabInView('away', CTX_A), 'filed, but autonomous: hidden');
+  wrapper.children.find(c => c.id === 'view-autonomous-tab').listeners.click();
+  assert.ok(mod.tabInView('away', CTX_A), 'shown while pressed');
+});
+
+test('the toggle redraws when the count changes, and fades with none', async () => {
+  let n = 2;
+  const { mod, wrapper } = await setup({ views: [V_AUTONOMOUS], tabs: AUTO_TABS(), cbs: { countAutonomous: () => n } });
+  mod.selectView('autonomous');
+  const el = wrapper.children.find(c => c.id === 'view-autonomous-tab');
+  assert.strictEqual(el.children[3].textContent, '2');
+  assert.match(el.title, /2 autonomous tabs/);
+  n = 0;
+  mod.render();
+  assert.strictEqual(el.children[3].textContent, '0');
+  assert.ok(el.classList.contains('empty'));
 });

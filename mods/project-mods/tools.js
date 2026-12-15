@@ -734,7 +734,7 @@ function refresh(reason) {
 // committed, and shows in EVERY project, merged by slug like any other. Nothing here writes
 // one: the tools and the REST routes edit repo views only, so a global view is edited as a
 // file, followed by refresh_project_mods or a page reload. Its rules cannot use `paths`
-// (there is no repo for them to be relative to); `names`, `kinds` and `worktree` all work.
+// (there is no repo for them to be relative to); `names`, `kinds`, `worktree` and `autonomous` all work.
 //
 // A view may also carry a `footer`: fields drawn in a row along the bottom of the monitor
 // whenever the tab you are looking at is in the view, whichever view is selected. The facts
@@ -909,8 +909,9 @@ function cleanRuleField(raw, clean) {
  * A view's `match`: a list of rules. A tab is in the view when ANY rule matches, and a rule
  * matches when EVERY field it states does (`names`: a substring of the tab name, any entry;
  * `paths`: the tab's cwd inside one of these repo subfolders; `kinds`: the tab's kind;
- * `worktree`: true for a tab working in a worktree, false for one that isn't). A bare object
- * is accepted as a one-rule list.
+ * `worktree`: true for a tab working in a worktree, false for one that isn't; `autonomous`: true
+ * for a tab `#autonomous` marked and that has not stopped since, false for any other). A bare
+ * object is accepted as a one-rule list.
  *
  * A rule that states a field and has none of that field's entries survive is dropped WHOLE,
  * not with the field removed: `{kinds:['display-tab'], paths:['../elsewhere']}` must not widen
@@ -931,8 +932,9 @@ function cleanMatch(raw, { global = false } = {}) {
       if (cleaned.length) rule[field] = cleaned;
       else lostAField = true;
     }
-    if (r.worktree !== undefined) {
-      if (typeof r.worktree === 'boolean') rule.worktree = r.worktree;
+    for (const field of ['worktree', 'autonomous']) {
+      if (r[field] === undefined) continue;
+      if (typeof r[field] === 'boolean') rule[field] = r[field];
       else lostAField = true;
     }
     if (!lostAField && Object.keys(rule).length) rules.push(rule);
@@ -985,6 +987,7 @@ function normalizeView(raw, root, slug, { global = false } = {}) {
     launcher: raw.additive !== true && raw.launcher === true,
     cards: raw.additive !== true && raw.cards === true && raw.tasks !== true,
     tasks: raw.additive !== true && raw.tasks === true,
+    autonomousToggle: raw.additive !== true && raw.autonomousToggle === true,
   };
 }
 
@@ -1045,6 +1048,7 @@ function viewManifestOf(v) {
   if (v.launcher) out.launcher = true;
   if (v.cards) out.cards = true;
   if (v.tasks) out.tasks = true;
+  if (v.autonomousToggle) out.autonomousToggle = true;
   return out;
 }
 
@@ -1073,7 +1077,7 @@ function removeView(v) {
 const serializeView = (v) => ({
   id: v.id, slug: v.slug, project: v.project, global: !!v.global, name: v.name, icon: v.icon, order: v.order,
   match: v.match, footer: v.footer || [], header: v.header || [], additive: !!v.additive, slot: v.slot || null,
-  launcher: !!v.launcher, cards: !!v.cards, tasks: !!v.tasks,
+  launcher: !!v.launcher, cards: !!v.cards, tasks: !!v.tasks, autonomousToggle: !!v.autonomousToggle,
 });
 
 // A repo view's path is relative to its repo; a DeepSteve-wide view's is absolute.
@@ -1459,7 +1463,8 @@ function init(context) {
         'when ANY of its match rules matches — within one rule EVERY field given must match: `names` (case-insensitive ' +
         'substrings of the tab name, any of them), `paths` (folders relative to the repo root; "." is the whole repo — ' +
         'the tab\'s cwd must be inside one), `kinds` (agent, terminal, display-tab, project-mod, mod-tab), `worktree` ' +
-        '(true/false: the tab is working in a worktree). Tabs also ' +
+        '(true/false: the tab is working in a worktree), `autonomous` (true/false: the tab was marked #autonomous and ' +
+        'has not stopped since). Tabs also ' +
         'join a view without any rule: a tab the user opens while the view is selected, a tab filed there from its ' +
         'right-click menu, and a tab an agent opens — which goes into every view ITS OPENER is in, unless the spawn ' +
         'tool (open_terminal, start_issue, create_display_tab) passes `view`. So a view with no rules at all is a ' +
@@ -1475,6 +1480,7 @@ function init(context) {
           paths: z.array(z.string()).optional().describe('Folders relative to the repo root ("." = the whole repo); the tab\'s cwd must be inside one. A worktree counts as its repo'),
           kinds: z.array(z.enum(VIEW_KINDS)).optional().describe('Tab kinds; any one matches'),
           worktree: z.boolean().optional().describe('true = only tabs working in a worktree; false = only tabs that are not'),
+          autonomous: z.boolean().optional().describe('true = only tabs marked #autonomous that have not stopped since; false = only tabs that are not'),
         })).optional().describe('Rules, OR\'d together; the fields of one rule are AND\'d. Omit for a view tabs are only filed into'),
         session_id: z.string().optional().describe('Your DEEPSTEVE_SESSION_ID env var — the project is inferred from your session\'s repo root. Omit only if you pass project'),
         project: z.string().optional().describe('Absolute path to the project, canonicalized to its git repo root. Defaults to the calling session\'s repo root'),
@@ -1517,6 +1523,7 @@ function init(context) {
           paths: z.array(z.string()).optional(),
           kinds: z.array(z.enum(VIEW_KINDS)).optional(),
           worktree: z.boolean().optional(),
+          autonomous: z.boolean().optional(),
         })).optional().describe('The new rule list — replaces the old one'),
         session_id: z.string().optional().describe('Your DEEPSTEVE_SESSION_ID env var — the project is inferred from your session\'s repo root'),
         project: z.string().optional().describe('Absolute path to the project instead of your own'),
