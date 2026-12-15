@@ -737,13 +737,13 @@ test('the hider is a switch, not a view you pick: on, autonomous tabs are out of
   assert.ok(mod.tabInView('away', null), 'no project selected: no views, no filter');
 });
 
-test('the strip button and the bar push button are drawn only while the project has autonomous tabs', async () => {
+test('the view\'s push button is always in the bar; the strip counter only while the project has autonomous tabs', async () => {
   let n = 0;
   const { mod, wrapper, list, bar } = await setup({ views: [V_AUTONOMOUS, V_MKT_A], tabs: AUTO_TABS(), cbs: { countAutonomous: () => n } });
   mod.toggleExpanded(true);
   mod.render();
   assert.ok(!autoTab(wrapper) || autoTab(wrapper).classList.contains('hidden'), 'none: no strip button');
-  assert.ok(!bar.children.some(b => b.dataset?.view === 'autonomous'), 'none: no push button in the bar');
+  assert.ok(bar.children.some(b => b.dataset?.view === 'autonomous'), 'none: the push button is still in the bar, a switch you can see');
 
   n = 2;
   mod.render();
@@ -752,12 +752,14 @@ test('the strip button and the bar push button are drawn only while the project 
   assert.ok(wrapper.children.indexOf(el) < wrapper.children.indexOf(list), 'at the head of the strip');
   assert.strictEqual(el.children[2].textContent, 'Autonomous');
   assert.strictEqual(el.children[3].textContent, '2');
-  assert.match(el.title, /^Show autonomous tabs, in every project \(2 autonomous tabs in Alpha\)$/);
+  assert.strictEqual(el.title, 'Show 2 autonomous tabs');
+  assert.strictEqual(el.children[0].textContent, '2', 'the icon is the count, for the collapsed rail');
   assert.ok(bar.children.some(b => b.dataset?.view === 'autonomous'), 'and the push button');
 
   n = 0;
   mod.render();
-  assert.ok(el.classList.contains('hidden'), 'gone again with none');
+  assert.ok(el.classList.contains('hidden'), 'the counter goes again with none');
+  assert.ok(bar.children.some(b => b.dataset?.view === 'autonomous'), 'the push button stays');
 });
 
 test('the strip button switches the hider off and on, for every project, with a filter pass each time', async () => {

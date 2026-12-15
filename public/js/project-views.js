@@ -44,10 +44,10 @@
  *
  * An additive view may also carry `hideAutonomous`: while it is on, the project's autonomous tabs
  * (`#autonomous`) are out of the strip in every view, All included, filed or not. It is the one
- * additive view that filters. While the project has any, a button at the head of the strip, drawn
- * here, counts them and switches the view off and on; with none, neither it nor the view's push
- * button is drawn. (The `autonomous` rule field is the general matcher; a rule could not do
- * this, because a filing beats the rules.)
+ * additive view that filters. Its push button is in the bar like any additive view's, always. While
+ * the project has autonomous tabs, a button at the head of the strip, drawn here, also counts them
+ * and switches the view off and on; with none, that counter is not drawn. (The `autonomous` rule
+ * field is the general matcher; a rule could not do this, because a filing beats the rules.)
  *
  * Two pieces of chrome, both host-owned:
  *   - #views-toggle: the collapsed form (the default). The first child of #tabs-list-wrapper,
@@ -650,9 +650,9 @@ function pushButton(view, first) {
   btn.tabIndex = -1;
   btn.dataset.view = view.slug;
   btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  btn.title = `${view.name} is ${on ? 'on' : 'off'}. `
-    + (view.hideAutonomous ? 'While on, autonomous tabs are out of every view. ' : 'It adds to whichever view is selected and hides no tabs. ')
-    + `Click to switch it ${on ? 'off' : 'on'}.`;
+  btn.title = view.hideAutonomous ? `${on ? 'Show' : 'Hide'} autonomous tabs`
+    : `${view.name} is ${on ? 'on' : 'off'}. It adds to whichever view is selected and hides no tabs. `
+      + `Click to switch it ${on ? 'off' : 'on'}.`;
   const mark = document.createElement('span');
   mark.className = 'view-tab-mark';
   mark.setAttribute('aria-hidden', 'true');
@@ -708,7 +708,7 @@ export function render() {
   renderAutonomousToggle(autoCount > 0 ? autoView : null, ctx, autoCount, autoOn);
 
   const selectable = list.filter(v => !v.additive);
-  const additive = list.filter(v => v.additive && !(v.hideAutonomous && autoCount === 0));
+  const additive = list.filter(v => v.additive);
   const current = selectable.find(v => v.slug === slug) || null;
   if (toggle) {
     toggle.classList.toggle('hidden', !show);
@@ -840,9 +840,9 @@ function renderAutonomousToggle(view, ctx, count, hiding) {
   const shown = !hiding;
   el.classList.toggle('pressed', shown);
   el.setAttribute('aria-pressed', shown ? 'true' : 'false');
-  const n = `${count} autonomous tab${count === 1 ? '' : 's'}`;
-  // The switch is the hider view's, so it holds in every project, not just this one.
-  el.title = shown ? `Hide autonomous tabs, in every project (${n} in ${ctx.name})` : `Show autonomous tabs, in every project (${n} in ${ctx.name})`;
+  el.title = `${shown ? 'Hide' : 'Show'} ${count} autonomous tab${count === 1 ? '' : 's'}`;
+  // The icon is the count: in the collapsed rail it is all there is room for.
+  el.children[0].textContent = String(count);
   el.children[3].textContent = String(count);
 }
 

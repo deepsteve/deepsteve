@@ -270,8 +270,10 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
 .view-autonomous-tab .view-autonomous-count { flex-shrink: 0; padding: 0 5px; border-radius: 8px; font-size: 11px; background: var(--ds-bg-secondary); color: var(--ds-text-secondary); }
 #app-container.vertical-layout .tab.view-autonomous-tab { margin-right: 0; margin-bottom: 4px; padding-right: 12px; }
 #app-container.vertical-layout .view-autonomous-tab .view-autonomous-count { margin-left: auto; }
+/* Collapsed to the icon rail, the icon chip carries the count (project-views.js writes it there). */
 #app-container.vertical-layout.icon-rail .view-autonomous-tab .view-autonomous-glyph,
 #app-container.vertical-layout.icon-rail .view-autonomous-tab .view-autonomous-count { display: none; }
+#app-container.vertical-layout.icon-rail .view-autonomous-tab.pressed .tab-icon { box-shadow: 0 0 0 1px var(--ds-accent-blue); }
 
 #view-cards { position: absolute; inset: 0; z-index: 13; box-sizing: border-box; overflow-y: auto; padding: 20px 24px; background: var(--ds-bg-primary); color: var(--ds-text-primary); }
 #view-cards.hidden { display: none; }
