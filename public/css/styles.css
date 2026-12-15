@@ -258,12 +258,12 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
 #app-container.vertical-layout.icon-rail .view-cards-tab .view-cards-glyph,
 #app-container.vertical-layout.icon-rail .view-cards-tab .view-cards-count { display: none; }
 
-/* #view-autonomous-tab (project-views.js), for a view with `autonomousToggle`: the same tab shape,
-   counting the project's autonomous tabs and showing them in the view while pressed. Pressed is
-   .pressed, because TabManager.setActive() clears .active off every .tab. With none it fades. */
+/* #view-autonomous-tab (project-views.js), for an additive view with `hideAutonomous`: the same tab
+   shape, counting the project's autonomous tabs, drawn only while there are any. Pressed (the hider
+   switched off, the tabs shown) is .pressed, because TabManager.setActive() clears .active off every
+   .tab. */
 #view-autonomous-tab.hidden { display: none; }
 .tab.view-autonomous-tab { flex-shrink: 0; min-width: 0; margin-right: 4px; }
-.tab.view-autonomous-tab.empty { opacity: 0.5; }
 .tab.view-autonomous-tab.pressed { background: var(--ds-bg-tertiary); color: var(--ds-text-primary); }
 .view-autonomous-tab .view-autonomous-glyph { font-size: 11px; color: var(--ds-text-secondary); }
 .view-autonomous-tab.pressed .view-autonomous-glyph { color: var(--ds-accent-blue); }

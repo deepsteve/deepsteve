@@ -1685,7 +1685,7 @@ A view file in the install's own state dir — **`~/.deepsteve/views/<slug>.json
 
 Any view may also name a **`footer`**: fields drawn in `#view-footer`, a row along the bottom of the monitor (the views bar's mirror), for the tab you are looking at **whenever that tab is in the view — whichever view is selected**. A footer follows the tab, not the selection; with two footer views holding one tab, the first by `order` wins.
 
-**`"additive": true`** makes a view one you switch *on* rather than one you look *at*. It never filters the strip and is never the selected view; it stacks with whichever view is. In the bar it is a push button marked ●/○ after the folder tabs, any number can be on at once, and what it adds is its footer (or [a slot](#the-orchestrator-slot)) — so Marketing selected with GitHub on shows the Marketing tabs, with the GitHub row under the worktree ones. Additive views are **on by default**; the ones switched off are a browser-wide `localStorage` preference (`deepsteve-project-views-off`, by slug). A tab an agent opens does not inherit its opener's additive views — they decorate by the tab's own rules — though a spawn tool's explicit `view` still files it.
+**`"additive": true`** makes a view one you switch *on* rather than one you look *at*. It never filters the strip (except [a slot](#the-orchestrator-slot) and [`hideAutonomous`](#hiding-autonomous-tabs)) and is never the selected view; it stacks with whichever view is. In the bar it is a push button marked ●/○ after the folder tabs, any number can be on at once, and what it adds is its footer (or [a slot](#the-orchestrator-slot)) — so Marketing selected with GitHub on shows the Marketing tabs, with the GitHub row under the worktree ones. Additive views are **on by default**; the ones switched off are a browser-wide `localStorage` preference (`deepsteve-project-views-off`, by slug). A tab an agent opens does not inherit its opener's additive views — they decorate by the tab's own rules — though a spawn tool's explicit `view` still files it.
 
 ```jsonc
 // ~/.deepsteve/views/github.json
@@ -1737,6 +1737,18 @@ An additive view can also carry **`"slot": "orchestrator"`**, which reserves a p
 - Switching the push button off makes the holder an ordinary tab, filtered like any other. Unlike a footer, a slot changes what the strip shows, so `setAdditive()` asks for a filter pass for a view with one.
 - Code: `slotFor()` / `holdsSlot()` in `project-views.js`, the chrome in `public/js/tab-slot.js` (which imports neither views module; `app.js` injects the holder lookup and the pin, `TabManager.moveToFront()`), and the route in `mods/project-mods/tools.js`. Tests: `test/unit/tab-slot.test.js`, plus slot cases in `project-views.test.js` and `project-views-client.test.js`.
 
+### Hiding autonomous tabs
+
+```jsonc
+// ~/.deepsteve/views/autonomous.json
+{ "name": "Autonomous", "additive": true, "hideAutonomous": true }
+```
+
+- **`hideAutonomous: true`** is kept only on an additive view, so it is a switch that stacks with whichever view is selected, not a view you pick. While it is on, every autonomous tab ([sessions.md](sessions.md#autonomous)) is out of the strip in **every** view, All included (`tabInView()`). On and off is the additive views' own browser-wide preference, so one switch holds in every project.
+- **It hides by the flag, not by a rule**, filed or not. A tab opened while a view is selected is filed into it and a filing beats the rules, so an `autonomous: false` rule would hide none of the tabs you opened in the view you work in.
+- **While the project has any autonomous tabs**, `#view-autonomous-tab` sits at the head of the strip: a tab-shaped button (`project-views.js` draws it, outside `#tabs-list` like the cards tab), marked ◌, labelled **Autonomous**, with their number in this window. Pressing it switches the view off (the button reads pressed, `.pressed` — never `.active`, which `TabManager.setActive()` clears off every `.tab`), and pressing again switches it on. With none, neither that button nor the view's push button in the bar is drawn.
+- Being sent to a hidden autonomous tab (`revealTabView()`) switches the view off, as being sent to a hidden project agent shows the project agents.
+
 ### Launchers and superviews
 
 Three flags belong to the view you look **at**, so they are dropped from an additive view, and each shows **only while its view is the selected one**:
@@ -1750,18 +1762,6 @@ Three flags belong to the view you look **at**, so they are dropped from an addi
 - **`cards: true`** puts a **superview** at the head of the strip: `#view-cards-tab`, in `#tabs-list-wrapper` after `#views-toggle` and before `#tab-slot`, with the ▦ mark, the view's name and a count. Pressing it raises `#view-cards` over `#terminals`, a grid with one card per **agent** tab in the view (the strip as filtered, members only, so a slot holder kept in every view is not a card unless it was filed). Each card shows the tab's name and its **first prompt**. Clicking a card opens that tab the way clicking the tab would. While the grid is up no real tab reads as active, the terminal under it has lost focus, and the view footer is hidden. Switching to any tab, or selecting another view or project, takes the grid down. A reload starts with it down.
 - **The first prompt** is `GET /api/project-views/cards?ids=a,b` → `{prompts: {[id]: {prompt, supported}}}` (`mods/project-mods/view-cards.js`). It is the first user text in the session's Claude Code transcript that `transcript-view.js` does not flag as meta, which rules out slash commands such as an inherited `/rc`, caveats, hook output, sidechains and compaction summaries. Only the head is read (four 512 KB windows at most). A found prompt is cached for good, keyed by transcript file. A tab with no prompt yet is asked about again every 5s while the grid is up. Claude-only: any other agent answers `supported: false`, and its card says so.
 - Code: `launcherFor()` / `cardsFor()` / `isMember()` in `project-views.js`. The superview is `public/js/view-cards.js`, which imports neither views module (`app.js` injects the card list and `switchTo()` calls `dismiss()`). Tests: `test/unit/view-cards.test.js`, plus launcher cases in `project-views-client.test.js`.
-
-### Autonomous toggle
-
-```jsonc
-// ~/.deepsteve/views/autonomous.json — every tab but the autonomous ones, which stay one click away
-{ "name": "Autonomous", "match": [{ "autonomous": false }], "autonomousToggle": true }
-```
-
-- **`autonomousToggle: true`** is a fourth flag of the view you look **at** (dropped from an additive view), and shows only while its view is selected: `#view-autonomous-tab`, a tab-shaped button at the head of the strip (`project-views.js` draws it, outside `#tabs-list` like the cards tab), marked ◌, labelled **Autonomous**, with the number of the project's autonomous tabs in this window. It fades at zero.
-- **The flag does the hiding**, not the rule: in a view with it, an autonomous tab is shown exactly while the toggle is pressed (`tabInView()`), filed into the view or not. A tab opened while a view is selected is filed into it and a filing beats the rules, so a rule alone would hide none of the tabs you opened in the view you work in. The rule in the example only decides which other tabs are in.
-- **Pressing it** shows them, and pressing again hides them. Pressed is `.pressed`, never `.active`, which `TabManager.setActive()` clears off every `.tab`. It is per window and per project, in memory: a reload starts with them hidden.
-- An agent that stops without closing itself is no longer autonomous, so it comes back into the view on its own; see [sessions.md](sessions.md#autonomous) for that and for the tab-away when the tab you are on turns autonomous.
 
 ### Task boards
 

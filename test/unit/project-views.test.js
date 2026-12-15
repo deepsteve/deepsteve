@@ -144,7 +144,7 @@ test('normalizeView defaults, and the file shape leaves empty icon / zero order 
   assert.strictEqual(normalizeView({}, REPO_A, 'all'), null);
   assert.strictEqual(normalizeView([], REPO_A, 'ok'), null);
   assert.strictEqual(normalizeView({ order: 9e9 }, REPO_A, 'ok').order, 1e6, 'order clamped');
-  assert.deepStrictEqual(Object.keys(serializeView(v)).sort(), ['additive', 'autonomousToggle', 'cards', 'footer', 'global', 'header', 'icon', 'id', 'launcher', 'match', 'name', 'order', 'project', 'slot', 'slug', 'tasks'], 'no root/file on the wire');
+  assert.deepStrictEqual(Object.keys(serializeView(v)).sort(), ['additive', 'cards', 'footer', 'global', 'header', 'hideAutonomous', 'icon', 'id', 'launcher', 'match', 'name', 'order', 'project', 'slot', 'slug', 'tasks'], 'no root/file on the wire');
 });
 
 test('the autonomous rule field is a boolean like worktree, and a non-boolean drops its rule', () => {
@@ -155,14 +155,14 @@ test('the autonomous rule field is a boolean like worktree, and a non-boolean dr
   assert.deepStrictEqual(cleanMatch([{ autonomous: false }], { global: true }), [{ autonomous: false }], 'works in a DeepSteve-wide view');
 });
 
-test('autonomousToggle belongs to a view you look at, and is written back as read', () => {
-  const v = normalizeView({ name: 'Autonomous', match: [{ autonomous: false }], autonomousToggle: true }, null, 'autonomous', { global: true });
-  assert.strictEqual(v.autonomousToggle, true);
-  assert.strictEqual(serializeView(v).autonomousToggle, true);
-  assert.deepStrictEqual(viewManifestOf(v), { name: 'Autonomous', match: [{ autonomous: false }], autonomousToggle: true });
-  assert.strictEqual(normalizeView({ additive: true, autonomousToggle: true }, REPO_A, 'x').autonomousToggle, false, 'an additive view is never looked at');
-  assert.strictEqual(normalizeView({ autonomousToggle: 'yes' }, REPO_A, 'x').autonomousToggle, false);
-  assert.strictEqual(serializeView(normalizeView({}, REPO_A, 'plain')).autonomousToggle, false);
+test('hideAutonomous belongs to an additive view, which stacks with every other, and is written back as read', () => {
+  const v = normalizeView({ name: 'Autonomous', additive: true, hideAutonomous: true }, null, 'autonomous', { global: true });
+  assert.strictEqual(v.hideAutonomous, true);
+  assert.strictEqual(serializeView(v).hideAutonomous, true);
+  assert.deepStrictEqual(viewManifestOf(v), { name: 'Autonomous', match: [], additive: true, hideAutonomous: true });
+  assert.strictEqual(normalizeView({ hideAutonomous: true }, REPO_A, 'x').hideAutonomous, false, 'a view you pick is exclusive; this is a switch');
+  assert.strictEqual(normalizeView({ additive: true, hideAutonomous: 'yes' }, REPO_A, 'x').hideAutonomous, false);
+  assert.strictEqual(serializeView(normalizeView({}, REPO_A, 'plain')).hideAutonomous, false);
 });
 
 test('a slot is kept only on an additive view, and only for a known role', () => {

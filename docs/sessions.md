@@ -218,13 +218,13 @@ In the browser it is more than a dim:
 - **The tab you are on is left.** When it turns autonomous, `tabAwayFromAutonomous()` (app.js)
   switches to the nearest tab before it in the strip that is on screen and not autonomous, else
   the nearest after it (`tab-away.js`). Nothing records the last tab you saw, so strip order
-  stands in. With none, it stays; a view that leaves autonomous tabs out then hides it, which is
+  stands in. With none, it stays; if autonomous tabs are being hidden, it then goes off screen, which is
   the project's empty state. Not while an app, overview mode, a cards grid, a task board or a
   decision is in front: switching would take that away.
-- **Views can match on it**, with the `autonomous` rule field, and a view with
-  `autonomousToggle` counts the project's autonomous tabs at the head of the strip
-  ([mods.md](mods.md#autonomous-toggle)). An agent that stops comes back into such a view by
-  itself, because the flag is what the rule reads.
+- **Views can match on it**, with the `autonomous` rule field, and an additive view with
+  `hideAutonomous` is a switch that takes autonomous tabs out of every view, with a count at the
+  head of the strip while there are any ([mods.md](mods.md#hiding-autonomous-tabs)). An agent
+  that stops comes back by itself, because the flag is what both read.
 
 Tests: the autonomous cases in `test/unit/prompt-delivery.test.js`, `test/unit/tab-away.test.js`,
 and the autonomous cases in `test/unit/project-views-client.test.js`.

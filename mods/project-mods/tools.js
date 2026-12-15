@@ -987,7 +987,7 @@ function normalizeView(raw, root, slug, { global = false } = {}) {
     launcher: raw.additive !== true && raw.launcher === true,
     cards: raw.additive !== true && raw.cards === true && raw.tasks !== true,
     tasks: raw.additive !== true && raw.tasks === true,
-    autonomousToggle: raw.additive !== true && raw.autonomousToggle === true,
+    hideAutonomous: raw.additive === true && raw.hideAutonomous === true,
   };
 }
 
@@ -1048,7 +1048,7 @@ function viewManifestOf(v) {
   if (v.launcher) out.launcher = true;
   if (v.cards) out.cards = true;
   if (v.tasks) out.tasks = true;
-  if (v.autonomousToggle) out.autonomousToggle = true;
+  if (v.hideAutonomous) out.hideAutonomous = true;
   return out;
 }
 
@@ -1077,7 +1077,7 @@ function removeView(v) {
 const serializeView = (v) => ({
   id: v.id, slug: v.slug, project: v.project, global: !!v.global, name: v.name, icon: v.icon, order: v.order,
   match: v.match, footer: v.footer || [], header: v.header || [], additive: !!v.additive, slot: v.slot || null,
-  launcher: !!v.launcher, cards: !!v.cards, tasks: !!v.tasks, autonomousToggle: !!v.autonomousToggle,
+  launcher: !!v.launcher, cards: !!v.cards, tasks: !!v.tasks, hideAutonomous: !!v.hideAutonomous,
 });
 
 // A repo view's path is relative to its repo; a DeepSteve-wide view's is absolute.

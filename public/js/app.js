@@ -3478,8 +3478,8 @@ function renderViewRows() {
 /**
  * The tab you are on was just marked autonomous: go to the nearest tab before it in the strip
  * that is on screen and not autonomous, else the nearest after it (tab-away.js). With none, stay;
- * the filter pass that follows takes the tab off screen if the selected view leaves autonomous
- * tabs out, which is the project's empty state. Only from a tab that is what you are looking
+ * the filter pass that follows takes the tab off screen if autonomous tabs are being hidden (an
+ * additive view with `hideAutonomous`), which is the project's empty state. Only from a tab that is what you are looking
  * at: over an app, overview mode, a view's cards or task board, or a decision, switching would
  * take that away from you.
  */
