@@ -72,16 +72,23 @@ class TerminalScreen {
   // `skipDim` blanks every cell drawn with SGR 2 (faint). Claude Code draws its
   // suggested next prompt in the empty composer that way ("❯ yes, run it"), and as
   // plain text it is indistinguishable from a draft someone typed — which is not dim.
+  //
+  // Every row is read only up to `cols`. A tmux-backed session is on the alternate
+  // screen, which does not trim its rows when the terminal narrows, so a row keeps
+  // cells past the new width that are never drawn — a wider frame's token count
+  // sitting invisibly after the composer, read as a draft.
   linesSync(count, { skipDim = false } = {}) {
     if (this.disposed) return []
     const buffer = this.terminal.buffer.active
+    const cols = this.terminal.cols
     const cell = skipDim ? buffer.getNullCell() : null
     const read = (i) => {
       const line = buffer.getLine(i)
       if (!line) return ''
-      if (!skipDim) return line.translateToString(true).replace(/\s+$/g, '')
+      if (!skipDim) return line.translateToString(true, 0, cols).replace(/\s+$/g, '')
       let text = ''
-      for (let x = 0; x < line.length; x++) {
+      const end = Math.min(line.length, cols)
+      for (let x = 0; x < end; x++) {
         if (!line.getCell(x, cell)) break
         const width = cell.getWidth()
         if (width === 0) continue   // the trailing half of a wide character

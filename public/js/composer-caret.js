@@ -147,15 +147,36 @@ export function readComposerDraft(lines) {
  * `buffer.length`, never `viewportY`, so a user scrolled up in their history still
  * gets the live frame.
  *
+ * Every row is read only up to `term.cols`. Under tmux xterm is on the alternate
+ * screen, which does not trim its rows when the tab narrows, so a row keeps cells
+ * past the new width that are never drawn — a 134-column frame's token count sitting
+ * invisibly after a 102-column composer, read as a draft.
+ *
+ * `skipDim` blanks every cell drawn with SGR 2 (faint), as `TerminalScreen.linesSync`
+ * does server-side: it is how Claude Code draws its suggested next prompt.
+ *
  * @param {object} term   An xterm Terminal.
  * @param {number} count  How many rows to return.
+ * @param {{skipDim?: boolean}} [opts]
  * @returns {string[]}
  */
-export function frameLines(term, count = FRAME_LINES) {
+export function frameLines(term, count = FRAME_LINES, { skipDim = false } = {}) {
   const buffer = term.buffer.active;
+  const cols = term.cols;
+  const cell = skipDim ? buffer.getNullCell() : null;
   const read = (i) => {
     const line = buffer.getLine(i);
-    return line ? line.translateToString(true).replace(/\s+$/g, '') : '';
+    if (!line) return '';
+    if (!skipDim) return line.translateToString(true, 0, cols).replace(/\s+$/g, '');
+    let text = '';
+    const end = Math.min(line.length, cols || line.length);
+    for (let x = 0; x < end; x++) {
+      if (!line.getCell(x, cell)) break;
+      const width = cell.getWidth();
+      if (width === 0) continue;   // the trailing half of a wide character
+      text += cell.isDim() ? ' '.repeat(width) : (cell.getChars() || ' ');
+    }
+    return text.replace(/\s+$/g, '');
   };
   let last = buffer.length - 1;
   while (last >= 0 && read(last) === '') last--;
@@ -185,7 +206,7 @@ export function readCaretPrompt(term) {
   const m = PROMPT_TAIL_RE.exec(before);
   if (!m) return 'unknown';                       // caret is not on an identifiable input line
   if (m[1].trim() !== '') return 'busy';          // typed text between the prompt and the caret
-  if (line.translateToString(true, buffer.cursorX).trim() !== '') return 'busy';  // caret moved back over typed text
+  if (line.translateToString(true, buffer.cursorX, term.cols).trim() !== '') return 'busy';  // caret moved back over typed text
   return 'unknown';                               // an empty prompt — let the caller's mirror decide
 }
 
@@ -203,7 +224,12 @@ export function readInputState(term) {
   try {
     const draft = readComposerDraft(frameLines(term));
     if (draft === null) return readCaretPrompt(term);
-    return draft === '' ? 'empty' : 'busy';
+    if (draft === '') return 'empty';
+    // After a turn ends Claude Code draws a suggested next prompt, faint, in the empty
+    // composer; typed text is never faint. Only the draft is re-read without it: a
+    // dialog is still judged on the full screen, so this can turn 'busy' into 'empty'
+    // and nothing else.
+    return readComposerDraft(frameLines(term, FRAME_LINES, { skipDim: true })) === '' ? 'empty' : 'busy';
   } catch {
     return 'unknown';
   }

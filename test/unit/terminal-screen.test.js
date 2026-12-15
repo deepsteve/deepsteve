@@ -124,3 +124,19 @@ test('skipDim keeps wide characters and trims the blanked tail', async () => {
   assert.deepStrictEqual(screen.linesSync(4, { skipDim: true }), ['漢字 ok'])
   screen.dispose()
 })
+
+// A tmux-backed session is on the alternate screen, where xterm does not trim rows when
+// the terminal narrows; the cells past the new width stay in the row, never drawn. Read
+// as text they put a wider frame's token count after the composer, which every
+// composer check then took for a draft.
+test('cells left past the width by a narrowed alternate screen are not read', async () => {
+  const screen = new TerminalScreen({ cols: 134, rows: 6 })
+  screen.write('\x1b[?1049h⏺ Done.\r\n❯ ' + ' '.repeat(116) + '230075 tokens')
+  await screen.lines(6)
+  screen.resize(102, 6)
+  screen.write('\x1b[2;1H\x1b[2K❯')
+  await screen.lines(6)
+  assert.deepStrictEqual(screen.linesSync(6), ['⏺ Done.', '❯'])
+  assert.deepStrictEqual(screen.linesSync(6, { skipDim: true }), ['⏺ Done.', '❯'])
+  screen.dispose()
+})

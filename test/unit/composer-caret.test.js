@@ -261,3 +261,64 @@ test('real xterm: rows are padded, so the pre-caret slice keeps its trailing spa
   assert.strictEqual(line.translateToString(false, 0, 2), '❯ ');
   assert.strictEqual(line.translateToString(true, 2), '');
 });
+
+// The composer rows as Claude Code 2.1.283 drew them (the same bytes
+// terminal-screen.test.js pins server-side): the suggested next prompt it draws after
+// a turn is SGR 2 (faint); a typed draft and a paste marker are not. Read as plain
+// text the suggestion was a draft, so # went dead after every turn until the person
+// typed something else.
+test('real xterm: a faint suggested prompt reads empty; typed and pasted text read busy', async () => {
+  const { readInputState } = await load();
+  const cases = [
+    ['\x1b[39m❯ \x1b[2myes, run it\x1b[0m', 'empty'],
+    ['\x1b[39m❯ typed by hand', 'busy'],
+    ['\x1b[39m❯ [Pasted text #1 +40 lines]', 'busy'],
+    ['\x1b[39m❯ /com\x1b[2mpact\x1b[0m', 'busy'],   // typed text, faint completion after it
+  ];
+  for (const [row, expected] of cases) {
+    const term = await realTerm(['⏺ Done.', RULE, row, RULE, '  ⏵⏵ auto mode on']);
+    assert.strictEqual(readInputState(term), expected, JSON.stringify(row));
+  }
+});
+
+test('real xterm: a dialog is judged on the full screen, faint markers included', async () => {
+  // Dropping faint cells before looking for a dialog would lose a dim "Esc to cancel"
+  // and read the menu cursor's option as a draft.
+  const { readInputState } = await load();
+  const term = await realTerm(['Pick one', '❯ Yes', '  No', '\x1b[2mEnter to select · Esc to cancel\x1b[0m']);
+  assert.strictEqual(readInputState(term), 'unknown');
+});
+
+// tmux keeps the outer terminal on the alternate screen, and xterm does not trim
+// alternate-screen rows when the terminal narrows: the cells past the new width stay
+// in the row, never drawn. A tab that went from 134 to 102 columns kept a token count
+// at column ~120 of its composer row, and the reader saw "❯ … 230075 tokens".
+async function narrowedAltScreen(row) {
+  const term = new Terminal({ cols: 134, rows: 10, allowProposedApi: true });
+  const write = (s) => new Promise((r) => term.write(s, r));
+  await write('\x1b[?1049h');
+  await write(['⏺ Done.', '─'.repeat(134), '❯ ' + ' '.repeat(116) + '230075 tokens', '─'.repeat(134), '  ⏵⏵ auto mode on'].join('\r\n'));
+  term.resize(102, 10);
+  // Redrawn at the new width: EL clears only the visible columns.
+  await write('\x1b[2;1H\x1b[2K' + '─'.repeat(102) + '\x1b[3;1H\x1b[2K' + row + '\x1b[4;1H\x1b[2K' + '─'.repeat(102));
+  const line = term.buffer.active.getLine(term.buffer.active.baseY + 2);
+  assert.match(line.translateToString(true), /230075 tokens$/, 'precondition: xterm still keeps the cells past the width');
+  return term;
+}
+
+test('real xterm: cells past the width of a narrowed alternate screen are not read', async () => {
+  const { readInputState, frameLines } = await load();
+  const term = await narrowedAltScreen('❯');
+  assert.strictEqual(readInputState(term), 'empty');
+  assert.ok(frameLines(term).every((l) => !l.includes('230075')));
+  assert.ok(frameLines(term, 40, { skipDim: true }).every((l) => !l.includes('230075')));
+});
+
+test('real xterm: a shell caret on a narrowed alternate screen ignores the cells past the width', async () => {
+  const { readInputState } = await load();
+  const PROMPT = 'michael@mac ~ % ';
+  const term = await narrowedAltScreen(PROMPT);
+  term.write(`\x1b[3;${PROMPT.length + 1}H`);
+  await new Promise((r) => term.write('', r));
+  assert.strictEqual(readInputState(term), 'unknown');   // an empty prompt, not 'busy'
+});

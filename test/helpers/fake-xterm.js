@@ -3,9 +3,10 @@
  *
  * Covers what `public/js/composer-caret.js` (and therefore the # activation gate in
  * `public/js/hash-commands.js`) asks of a terminal: `buffer.active` with `baseY` /
- * `length` / `cursorX` / `cursorY` / `getLine`,
- * `IBufferLine.translateToString(trimRight, startColumn, endColumn)`, and
- * `onWriteParsed`.
+ * `length` / `cursorX` / `cursorY` / `getLine` / `getNullCell`,
+ * `IBufferLine.translateToString(trimRight, startColumn, endColumn)`, the cell walk
+ * `IBufferLine.length` / `getCell` (every cell one column wide and never faint — a
+ * test about faint text uses a real `@xterm/headless` terminal), and `onWriteParsed`.
  *
  * It also covers the input surface `public/js/terminal.js`'s `setupTerminalIO()` binds:
  * `onData` and `attachCustomKeyEventHandler`, plus the viewport methods its returned
@@ -46,14 +47,21 @@ function fakeTerm(rows = [], { cursorX = 0, cursorY = 0, scrollback = [], traili
         get length() { return all().length; },
         get cursorX() { return state.cursorX; },
         get cursorY() { return state.cursorY; },
+        getNullCell() { return {}; },
         getLine(y) {
           const lines = all();
           if (y < 0 || y >= lines.length) return undefined;
           const text = lines[y].padEnd(cols, ' ');
           return {
+            length: text.length,
             translateToString(trimRight, start = 0, end = undefined) {
               const slice = text.slice(start, end === undefined ? text.length : end);
               return trimRight ? slice.replace(/\s+$/, '') : slice;
+            },
+            getCell(x, cell) {
+              if (x < 0 || x >= text.length) return undefined;
+              const ch = text[x];
+              return Object.assign(cell, { getWidth: () => 1, isDim: () => 0, getChars: () => ch });
             },
           };
         },

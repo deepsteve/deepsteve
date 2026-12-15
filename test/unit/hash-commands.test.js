@@ -64,8 +64,11 @@ let importCount = 0;
  *                                  is a blank buffer, which reads 'unknown' — the
  *                                  shell-tab / unreadable-TUI case, where the gate
  *                                  falls back to the keystroke mirror alone.
+ * @param {object}   [opts.term]    A terminal to use instead of the fake — a real
+ *                                  `@xterm/headless` one, for what only cell
+ *                                  attributes can show.
  */
-async function setup({ screen = [] } = {}) {
+async function setup({ screen = [], term: givenTerm = null } = {}) {
   const calls = [];  // [id, arg?] per executed hash command
   clockOffset = 0;
 
@@ -84,7 +87,7 @@ async function setup({ screen = [] } = {}) {
   });
 
   const container = fakeElement();
-  const term = fakeTerm(screen);
+  const term = givenTerm || fakeTerm(screen);
   // One data chunk, exactly as terminal.js hands it over. Returns true when
   // hash-commands consumed the keystroke (so it never reaches the PTY).
   const key = (data) => mod.beforeSend(data, container, term);
@@ -98,6 +101,19 @@ async function setup({ screen = [] } = {}) {
 }
 
 // ------------------------------------------------------- baseline: still works
+
+test('# opens over the suggested next prompt Claude draws after a turn', async () => {
+  // The suggestion is faint text in an empty composer. Read as a draft, it made the
+  // gate pass # through to Claude after every turn.
+  const { Terminal } = require('@xterm/headless');
+  const term = new Terminal({ cols: 80, rows: 10, allowProposedApi: true });
+  const rule = '─'.repeat(60);
+  await new Promise((r) => term.write(['⏺ Done.', rule, '\x1b[39m❯ \x1b[2myes, run it\x1b[0m', rule, '  ⏵⏵ auto mode on'].join('\r\n'), r));
+  const { calls, key, type } = await setup({ term });
+  type('#close');
+  key('\r');
+  assert.deepStrictEqual(calls, [['close']]);
+});
 
 test('#terminal + Enter executes the command', async () => {
   const { calls, key, type } = await setup();
