@@ -3476,11 +3476,36 @@ function setWaiting(e, id, waiting, via, extra = {}) {
   e.askingTimer = null;
   e.waitingAnnounced = false;
   e.askingRechecked = false;
-  if (waiting) return armAskingCheck(e, id);
+  if (waiting) {
+    if (e.autonomous && autonomousWorkedSince(e)) setAutonomous(e, id, false);
+    return armAskingCheck(e, id);
+  }
   if (e.asking) log(`[asking] ${id} answered (${via})`);
   e.asking = null;
   const stateMsg = JSON.stringify({ type: 'state', waiting: false, asking: null });
   e.clients.forEach((c) => c.send(stateMsg));
+}
+
+// --- Autonomous: a session told to close itself when done (`#autonomous`) ---
+// While on, the tab is drawn dimmed: the agent is working and needs nothing from anyone.
+// It ends on the agent's next working→waiting edge, in setWaiting above. An agent that
+// closes itself takes the tab with it, and one that stops instead is waiting for you.
+// In memory only, like `asking`.
+function setAutonomous(e, id, on) {
+  if (!!e.autonomous === on) return;
+  e.autonomous = on;
+  e.autonomousAt = on ? Date.now() : null;
+  log(`[autonomous] ${id} ${on ? 'on' : 'off'}`);
+  const msg = JSON.stringify({ type: 'autonomous', autonomous: on });
+  e.clients.forEach((c) => c.send(msg));
+}
+
+// Only a stop after some work counts. When the prompt is typed into an idle composer,
+// a waiting edge can land before the turn's first spinner frame, and that edge is not
+// the agent stopping. An agent whose screen we don't classify has no spinner to wait for.
+function autonomousWorkedSince(e) {
+  if (!getAgentConfig(e.agentType).screenMarkers) return true;
+  return (e.lastSpinnerTime || 0) > e.autonomousAt;
 }
 
 // --- Asking: which waiting sessions are showing a dialog ---
@@ -6550,6 +6575,22 @@ app.post('/api/shells/:id/autopilot', (req, res) => {
   res.json({ id: req.params.id, autopilot: entry.autopilot });
 });
 
+// `#autonomous`: tell the agent to close its session when done, and mark it autonomous
+// (setAutonomous). Mid-turn, so it reaches a working agent the way a person typing does.
+// The flag goes on when the prompt is typed, not now: a delivery held behind a dialog is
+// an agent waiting for input, and that must not draw dimmed.
+const AUTONOMOUS_PROMPT = 'Close your deepsteve session when done.';
+app.post('/api/shells/:id/autonomous', (req, res) => {
+  const id = req.params.id;
+  if (!shells.get(id)) return res.status(404).json({ error: 'Shell not found' });
+  deliverPromptWhenReady(id, AUTONOMOUS_PROMPT, {
+    midTurn: true,
+    onDeliver: () => { const e = shells.get(id); if (e) setAutonomous(e, id, true); },
+  });
+  log(`[API] autonomous requested for ${id}`);
+  res.json({ id, queued: true });
+});
+
 app.get('/api/shells/:id/state', (req, res) => {
   const id = req.params.id;
   const entry = shells.get(id);
@@ -9358,7 +9399,7 @@ function handleWsConnection(ws, req) {
   // pingPong: capability flag (#563) — clients only send {type:'ping'} probes when
   // the server advertises it, because an older server would type the raw JSON into
   // the PTY (unknown control messages fall through to the input write).
-  ws.send(JSON.stringify({ type: 'session', id, restored: entry.restored || false, cwd: entry.cwd, name: entry.name || null, agentType: entry.agentType || 'claude', configDir: entry.configDir || null, engineType: entry.engineType || 'node-pty', claudeSessionId: entry.claudeSessionId || null, worktree: entry.worktree || null, autopilot: !!entry.autopilot, scrollback: hasScrollback, existingClients, waitingForInput: entry.waitingForInput || false, asking: (entry.waitingForInput && entry.asking) || null, mergeBlock: entry.mergeBlock || null, projectAgent: entry.projectAgent || null, slot: entry.slot || null, pingPong: true }));
+  ws.send(JSON.stringify({ type: 'session', id, restored: entry.restored || false, cwd: entry.cwd, name: entry.name || null, agentType: entry.agentType || 'claude', configDir: entry.configDir || null, engineType: entry.engineType || 'node-pty', claudeSessionId: entry.claudeSessionId || null, worktree: entry.worktree || null, autopilot: !!entry.autopilot, autonomous: !!entry.autonomous, scrollback: hasScrollback, existingClients, waitingForInput: entry.waitingForInput || false, asking: (entry.waitingForInput && entry.asking) || null, mergeBlock: entry.mergeBlock || null, projectAgent: entry.projectAgent || null, slot: entry.slot || null, pingPong: true }));
 
   // Send buffered scrollback so the client can render the terminal immediately
   if (hasScrollback) {

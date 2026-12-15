@@ -111,7 +111,7 @@ function makeHarness({ agentType = 'claude', waitingForInput = true, screen = 'u
   const detector = sourceBetween('function stripEscapeSequences', 'function wireShellOutput');
   vm.runInNewContext(`${delivery}
 ${detector}
-result = { deliverPromptWhenReady, reclassifyWaiting, computeWaiting, PROMPT_READY_DEADLINE_MS }`, context);
+result = { deliverPromptWhenReady, reclassifyWaiting, computeWaiting, setAutonomous, PROMPT_READY_DEADLINE_MS }`, context);
 
   const h = {
     ...context.result,
@@ -720,4 +720,58 @@ test('a dialog that really is unreadable is reported, one settle later', async (
   assert.strictEqual(h.broadcasts.length, 1);
   assert.deepStrictEqual([h.broadcasts[0].waiting, h.broadcasts[0].asking.kind, h.broadcasts[0].asking.text],
     [true, askingSummary(DIALOGS.SINGLE_OPTION).kind, '']);
+});
+
+// --- autonomous: `#autonomous` dims a tab until the agent stops -------------
+//
+// POST /api/shells/:id/autonomous delivers its prompt mid-turn and turns the flag on in
+// onDeliver; setWaiting turns it off on the next working→waiting edge. These run that
+// pairing against the real delivery and the real setWaiting.
+
+const AUTONOMOUS_TEXT = 'Close your deepsteve session when done.';
+const autonomy = (h) => h.broadcasts.filter((b) => b.type === 'autonomous').map((b) => b.autonomous);
+const deliverAutonomous = (h) => h.deliverPromptWhenReady(ID, AUTONOMOUS_TEXT, {
+  midTurn: true,
+  onDeliver: () => h.setAutonomous(h.entry, ID, true),
+});
+
+test('autonomous: on when the prompt is typed, off when the agent stops after working', async () => {
+  const h = makeHarness({ waitingForInput: true, screen: 'waiting' });
+  h.entry.loading = false;
+  h.entry.composerLines = COMPOSER.EMPTY_COMPOSER;
+  deliverAutonomous(h);
+  await h.runDue();
+  assert.deepStrictEqual(h.submits.map((s) => s.text), [AUTONOMOUS_TEXT]);
+  assert.deepStrictEqual(autonomy(h), [true]);
+
+  // Before the turn's first spinner frame the idle footer is still in the tail, so the
+  // screen reads waiting again. That edge is not the agent stopping.
+  h.advance(100);
+  h.sweep();
+  assert.strictEqual(h.entry.waitingForInput, true);
+  assert.deepStrictEqual(autonomy(h), [true], 'undimmed before the turn began');
+
+  h.advance(100);
+  h.setScreen('working');
+  h.sweep();
+  assert.strictEqual(h.entry.waitingForInput, false);
+  assert.deepStrictEqual(autonomy(h), [true]);
+
+  // The turn ends without the agent closing its session: back to normal.
+  h.advance(5000);
+  h.entry.scrollback = [TAIL_IDLE];   // the last spinner frame is now stale
+  h.sweep();
+  assert.strictEqual(h.entry.waitingForInput, true);
+  assert.deepStrictEqual(autonomy(h), [true, false]);
+  assert.strictEqual(h.entry.autonomous, false);
+});
+
+test('autonomous: a prompt held behind a dialog does not dim the tab', async () => {
+  const h = makeHarness({ waitingForInput: true, screen: 'waiting' });
+  h.entry.loading = false;
+  h.entry.composerLines = COMPOSER.PERMISSION_MENU;
+  deliverAutonomous(h);
+  for (let i = 0; i < 3; i++) { h.advance(1000); h.sweep(); await h.runDue(); }
+  assert.strictEqual(h.submits.length, 0);
+  assert.deepStrictEqual(autonomy(h), [], 'dimmed while the agent waits on a dialog');
 });

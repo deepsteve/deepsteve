@@ -19,7 +19,8 @@ Cmd+K opens a command palette for keyboard-driven access to tabs, settings, and 
 ## Hash Commands (`public/js/hash-commands.js`)
 
 `#` typed at the start of an empty input line opens a client-side palette (`#terminal`, `#tab`,
-`#close`, `#settings`, `#mods`) that runs in the browser with no PTY round-trip. Setting:
+`#close`, `#autonomous`, `#settings`, `#mods`) that runs in the browser with no PTY round-trip
+(`#autonomous` asks the server to send a prompt; see [sessions.md](sessions.md#autonomous)). Setting:
 `hashCommandsEnabled` (default `true`). It hooks `term.onData` through `beforeSend`, so the
 keystroke is consumed rather than forwarded — which is why getting the "is the line empty?"
 question right matters: a wrong yes makes a literal `#` untypeable.

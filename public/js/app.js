@@ -2206,6 +2206,7 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
         // is persisted server-side, so a page reload — or a ./restart.sh — must bring the
         // glyph back rather than waiting for the next merge to fail again.
         TabManager.updateMergeBlocked(msg.id, !!msg.mergeBlock);
+        TabManager.updateAutonomous(msg.id, !!msg.autonomous);
         // Track engineType and claudeSessionId for session verification (after initTerminal
         // so SessionStores.add has already created the entry)
         if (msg.engineType) {
@@ -2284,6 +2285,10 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
           TabManager.updateMergeBlocked(sid, !!msg.mergeBlock);
           notifyTabsChanged();
         }
+      } else if (msg.type === 'autonomous') {
+        // `#autonomous` took effect, or the agent stopped without closing its session.
+        const entry = [...sessions.entries()].find(([, s]) => s.ws === ws);
+        if (entry) TabManager.updateAutonomous(entry[0], !!msg.autonomous);
       } else if (msg.type === 'state') {
         const entry = [...sessions.entries()].find(([, s]) => s.ws === ws);
         if (entry) {
@@ -6232,6 +6237,12 @@ async function init() {
   // Initialize Hash Commands (# prefix for instant actions)
   initHashCommands({
     quickNewTerminal,
+    // The server sends the prompt and announces the dimmed state back once it is typed.
+    markAutonomous: () => {
+      if (!activeId) return;
+      fetch(`/api/shells/${encodeURIComponent(activeId)}/autonomous`, { method: 'POST' })
+        .catch(() => showToast('Could not reach the server, so #autonomous was not sent'));
+    },
     closeActiveTab: () => { if (activeId) confirmCloseSession(activeId).then(ok => { if (ok) killSession(activeId); }); },
     openSettings: () => { document.getElementById('settings-btn')?.click(); },
     openMods: () => { document.getElementById('mods-btn')?.click(); },

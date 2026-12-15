@@ -590,6 +590,10 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
   background: transparent;
   box-shadow: inset 0 0 0 2px var(--ds-accent-blue);
 }
+/* Autonomous (`#autonomous`): working, and told to close its own session when done, so it
+   needs nothing from you. The daemon clears it if the agent stops instead. */
+.tab.autonomous { opacity: 0.4; }
+.tab.autonomous:hover { opacity: 0.75; }
 .tab.dragging { opacity: 0.3; }
 .tab-drag-ghost { opacity: 0.9; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
 #tabs-list.tab-drag-active { user-select: none; }

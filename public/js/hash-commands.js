@@ -87,6 +87,8 @@ const HASH_COMMANDS = [
   { id: 'terminal', name: 'terminal', description: 'Open a plain shell tab' },
   { id: 'tab',      name: 'tab',      description: 'Rename current tab',     argument: '<name>' },
   { id: 'close',    name: 'close',    description: 'Close current tab' },
+  // The filter matches descriptions too, so this one names no other command.
+  { id: 'autonomous', name: 'autonomous', description: 'Agent ends its own session when done; dimmed until then' },
   { id: 'settings', name: 'settings', description: 'Open settings' },
   { id: 'mods',     name: 'mods',     description: 'Open mods/marketplace' },
 ];
@@ -96,6 +98,7 @@ function executeCommand(cmd, arg) {
     case 'terminal': callbacks.quickNewTerminal?.(); break;
     case 'tab':      callbacks.renameActiveTab?.(arg?.trim()); break;
     case 'close':    callbacks.closeActiveTab?.(); break;
+    case 'autonomous': callbacks.markAutonomous?.(); break;
     case 'settings': callbacks.openSettings?.(); break;
     case 'mods':     callbacks.openMods?.(); break;
   }

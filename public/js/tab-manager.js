@@ -897,6 +897,15 @@ export const TabManager = {
   },
 
   /**
+   * Dim a session the daemon marked autonomous (`#autonomous`): working, and told to close
+   * its own session when done. The daemon clears it when the agent stops instead.
+   */
+  updateAutonomous(sessionId, on) {
+    const tab = document.getElementById('tab-' + sessionId);
+    if (tab) tab.classList.toggle('autonomous', !!on);
+  },
+
+  /**
    * A locked display tab (#715) shows a padlock where its ✕ was. The slot keeps its click: it
    * reaches onClose, and the refusal there says how to unlock — which a hidden button could not.
    */

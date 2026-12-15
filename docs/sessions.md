@@ -189,6 +189,27 @@ Tests: `test/unit/issue-pipeline.test.js`, the #717 cases in `test/unit/issue-co
 
 Tests: `test/unit/session-asking.test.js` (the summary, on real captures) and the asking cases in `test/unit/prompt-delivery.test.js` (the real `setWaiting` / `checkAsking` on a fake clock).
 
+## Autonomous
+
+`#autonomous` marks a session that is working and needs nothing from anyone. It does two things:
+- `POST /api/shells/:id/autonomous` sends "Close your deepsteve session when done." **mid-turn**, so it
+  reaches a working agent the way a person typing does.
+- The daemon sets `autonomous` on the entry and sends `{type:'autonomous'}` to the session's clients.
+  The tab draws dimmed (`.tab.autonomous`).
+
+Three rules:
+- **The flag goes on in `onDeliver`, not at the request.** A prompt held behind a dialog belongs to an
+  agent that is waiting for input, and a tab in that state must not be dimmed.
+- **It goes off on the next working→waiting edge in `setWaiting`.** An agent that closes itself takes
+  the tab with it. One that stops instead is waiting for you. Nothing else watches for it.
+- **Only an edge after some work counts.** When the prompt goes into an idle composer, the idle footer
+  can still be in the tail and read as waiting before the turn's first spinner frame, so
+  `autonomousWorkedSince()` asks for a spinner frame after `autonomousAt`. An agent with no
+  `screenMarkers` has no spinner, and any edge counts for it.
+
+In memory only, like `asking`, and carried on the reconnect payload so a reload keeps the dim.
+Tests: the autonomous cases in `test/unit/prompt-delivery.test.js`.
+
 ## Shutdown, scrollback, and plain terminal tabs
 
 - **Graceful shutdown**: The shutdown sequence tries `/exit` first (with Ctrl+C interrupt if Claude is busy), waits 8s, then SIGTERM, then 2s more, then SIGKILL. Process group kills (`-pid`) are attempted first for child process cleanup. Under tmux, shutdown *detaches* instead — see [terminal-engines.md](terminal-engines.md).

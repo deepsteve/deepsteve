@@ -79,6 +79,7 @@ async function setup({ screen = [] } = {}) {
     closeActiveTab: () => calls.push(['close']),
     openSettings: () => calls.push(['settings']),
     openMods: () => calls.push(['mods']),
+    markAutonomous: () => calls.push(['autonomous']),
     focusTerminal: () => {},  // deactivate() calls this
   });
 
@@ -110,6 +111,20 @@ test('#tab myname + Enter passes the argument through', async () => {
   type('#tab myname');
   key('\r');
   assert.deepStrictEqual(calls, [['tab', 'myname']]);
+});
+
+test('#autonomous + Enter marks the session autonomous', async () => {
+  const { calls, key, type } = await setup();
+  type('#autonomous');
+  key('\r');
+  assert.deepStrictEqual(calls, [['autonomous']]);
+});
+
+test('#auto + Enter picks #autonomous from the filtered list', async () => {
+  const { calls, key, type } = await setup();
+  type('#auto');
+  key('\r');
+  assert.deepStrictEqual(calls, [['autonomous']]);
 });
 
 // ------------------------------------------- #591: the leading-space form works
