@@ -73,6 +73,7 @@ const SIDEBAR_KEY = nsKey('deepsteve-context-sidebar'); // localStorage: open st
 const LAST_TAB_KEY = nsKey('deepsteve-context-last-tab'); // sessionStorage: { [contextId]: tabId } (per window, #541)
 const WIDTH_KEY = nsKey('deepsteve-context-width');     // localStorage: rail width in px (per browser, #569)
 const ARCHIVED_KEY = nsKey('deepsteve-context-archived'); // localStorage: archived section expanded (per browser, #601)
+const AUTO_COLLAPSE_KEY = nsKey('deepsteve-context-archived-autocollapse'); // localStorage: picking a live project shuts Archived (per browser)
 
 let enabled = true;
 let contexts = [];          // [{ id, name, dirs: [] }]
@@ -82,6 +83,7 @@ let sidebarOpen = false;
 let railSuppressed = false; // excursion chrome (#661) — deliberately NEVER persisted
 let railQuiet = false;      // quiet mode (#662) — a MIRROR; mod-manager owns and persists it
 let archivedOpen = false;   // archived section expanded in the rail (#601)
+let archivedAutoCollapse = true; // picking a live project shuts the archived section
 let cmdChordArmed = false;  // true between a Cmd+P press and the Cmd release — see onKeyDown
 
 let cb = {};       // callbacks injected by app.js
@@ -164,7 +166,7 @@ function saveActive() {
   if (activeContextId) sessionStorage.setItem(ACTIVE_KEY, activeContextId);
   else sessionStorage.removeItem(ACTIVE_KEY);
 }
-// The three rail-appearance preferences (open, width, archived disclosure) go through
+// The rail-appearance preferences (open, width, archived disclosure, auto-collapse) go through
 // this pair. Reads adopt a value left in the old sessionStorage home so an already-open
 // tab keeps what it had, and the legacy key is dropped only once the localStorage write
 // has actually landed — in a private window localStorage throws, and per-window
@@ -196,6 +198,13 @@ function loadArchivedOpen() {
 }
 function saveArchivedOpen() {
   savePref(ARCHIVED_KEY, archivedOpen ? '1' : '0');
+}
+// Auto-collapse — default ON, so only an explicit '0' turns it off.
+function loadArchivedAutoCollapse() {
+  return loadPref(AUTO_COLLAPSE_KEY) !== '0';
+}
+function saveArchivedAutoCollapse() {
+  savePref(AUTO_COLLAPSE_KEY, archivedAutoCollapse ? '1' : '0');
 }
 // Rail width (#569). Like the vertical-tabs sidebar (#552) the restored value is
 // guarded for SHAPE not size — no Math.max floor — so a width dragged down to the
@@ -540,6 +549,10 @@ function renderRail() {
       saveArchivedOpen();
       renderRail();
     };
+    toggle.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      showArchivedMenu(e.clientX, e.clientY);
+    });
     rail.appendChild(toggle);
 
     const shown = archivedOpen ? archived
@@ -867,6 +880,22 @@ function showHeaderMenu(x, y) {
   const menu = document.createElement('div');
   menu.className = 'context-menu context-row-menu';
   addProjectsSectionItems(menu);
+  presentRowMenu(menu, x, y);
+}
+
+/**
+ * The "Archived" header's own menu: the auto-collapse toggle. On, picking a live project (or
+ * All) shuts an open Archived section — see collapseArchivedOnPick. A per-browser preference,
+ * like the section's open state it governs.
+ */
+function showArchivedMenu(x, y) {
+  hideRowMenu();
+  const menu = document.createElement('div');
+  menu.className = 'context-menu context-row-menu';
+  addRowMenuItem(menu, `${archivedAutoCollapse ? '✓ ' : '   '}Auto-collapse`, () => {
+    archivedAutoCollapse = !archivedAutoCollapse;
+    saveArchivedAutoCollapse();
+  });
   presentRowMenu(menu, x, y);
 }
 
@@ -1200,7 +1229,20 @@ function endRowDrag() {
 // before this, an app stayed fullscreen whenever the filter had no tab to snap-switch to.
 function selectContext(id) {
   ModManager.leaveForProject();
+  collapseArchivedOnPick(id);
   applyContext(id, { picked: true });
+}
+
+// Auto-collapse (the Archived header's right-click toggle, default on): picking a live project,
+// or All, shuts an open Archived section back to its shut form — which still lists every
+// archived project holding open tabs, so nothing you are using leaves the rail. Picking an
+// archived project leaves it open. Only picks reach this, never revealTabContext: following
+// the screen is not choosing to leave the archive. applyContext's re-render draws the result.
+function collapseArchivedOnPick(id) {
+  if (!archivedOpen || !archivedAutoCollapse) return;
+  if (id && contexts.find(c => c.id === id)?.archived) return;
+  archivedOpen = false;
+  saveArchivedOpen();
 }
 
 // Set the active project WITHOUT touching the view slot — for the paths that follow the
@@ -2206,6 +2248,7 @@ export function init(callbacks) {
   railSuppressed = false;
   railQuiet = false;
   archivedOpen = loadArchivedOpen();
+  archivedAutoCollapse = loadArchivedAutoCollapse();
   lastTabByContext = loadLastTabs(); // stale tab ids are validated at restore time (#541)
 
   toggleBtn = document.getElementById('context-toggle');

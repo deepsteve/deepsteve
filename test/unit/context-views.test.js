@@ -765,6 +765,87 @@ test('shut, the Archived section shows every archived project that has open tabs
   assert.strictEqual(list.className.split(' ').includes('open'), false);
 });
 
+// ------------------------------------------- Archived auto-collapse (right-click toggle)
+// Literals rather than CTX_A/CTX_B: archiveContext() further down mutates CTX_B in place.
+const autoCollapseContexts = () => [
+  { id: 'ctxa', name: 'Alpha', dirs: ['/repo/a'] },
+  { id: 'ctxb', name: 'Beta', dirs: ['/repo/b'], archived: true },
+  { id: 'ctxc', name: 'Gamma', dirs: ['/tmp/gamma'], archived: true },
+];
+const isOpenSection = (rail) =>
+  railChildren(rail, 'context-archived-toggle')[0].className.split(' ').includes('open');
+const archivedLabels = (rail) =>
+  (railChildren(rail, 'context-archived-list')[0]?.children || []).map(r => r.children[1]?.textContent);
+const archivedMenuFor = (rail) => {
+  railChildren(rail, 'context-archived-toggle')[0]
+    .listeners.contextmenu({ preventDefault: () => {}, clientX: 0, clientY: 0 });
+  return createdEls.filter(el => el.className.includes('context-row-menu')).pop();
+};
+
+test('auto-collapse (default on): picking a live project shuts Archived back to its open-tab rows', async () => {
+  const { mod, toggle, rail } = await setup({ contexts: autoCollapseContexts(), tabs: { t1: '/repo/b' } });
+  toggle.listeners.click();
+  mod.setActiveContext('ctxc');                         // in an archived project…
+  railChildren(rail, 'context-archived-toggle')[0].onclick();   // …with the section open
+  assert.strictEqual(isOpenSection(rail), true);
+  assert.deepStrictEqual(archivedLabels(rail), ['Beta', 'Gamma']);
+
+  mod.setActiveContext('ctxa');                         // back to a regular project
+  assert.strictEqual(isOpenSection(rail), false, 'the section shut itself');
+  assert.deepStrictEqual(archivedLabels(rail), ['Beta'], 'still lists the archived project with open tabs');
+  assert.strictEqual(localMap.get('deepsteve-context-archived'), '0', 'and remembers it shut');
+});
+
+test('auto-collapse: All counts as a regular project too', async () => {
+  const { mod, toggle, rail, pressKey } = await setup({ contexts: autoCollapseContexts() });
+  toggle.listeners.click();
+  mod.setActiveContext('ctxa');
+  railChildren(rail, 'context-archived-toggle')[0].onclick();
+  assert.strictEqual(isOpenSection(rail), true);
+
+  pressKey({ metaKey: true, code: 'ArrowUp' });         // Alpha → All
+  assert.strictEqual(mod.getActiveContextId(), null);
+  assert.strictEqual(isOpenSection(rail), false);
+});
+
+test('auto-collapse: picking another archived project leaves the section open', async () => {
+  const { mod, toggle, rail } = await setup({ contexts: autoCollapseContexts() });
+  toggle.listeners.click();
+  railChildren(rail, 'context-archived-toggle')[0].onclick();
+  mod.setActiveContext('ctxb');
+  mod.setActiveContext('ctxc');
+  assert.strictEqual(isOpenSection(rail), true);
+  assert.deepStrictEqual(archivedLabels(rail), ['Beta', 'Gamma']);
+});
+
+test('the Archived header right-click toggles auto-collapse off, per browser', async () => {
+  const { mod, toggle, rail } = await setup({ contexts: autoCollapseContexts() });
+  toggle.listeners.click();
+
+  const menu = archivedMenuFor(rail);
+  assert.deepStrictEqual(menu.children.map(i => i.textContent), ['✓ Auto-collapse'], 'on by default');
+  menu.children[0].onclick();
+  assert.strictEqual(localMap.get('deepsteve-context-archived-autocollapse'), '0');
+  assert.strictEqual(storeMap.has('deepsteve-context-archived-autocollapse'), false);
+  assert.deepStrictEqual(archivedMenuFor(rail).children.map(i => i.textContent), ['   Auto-collapse']);
+
+  railChildren(rail, 'context-archived-toggle')[0].onclick();
+  mod.setActiveContext('ctxc');
+  mod.setActiveContext('ctxa');
+  assert.strictEqual(isOpenSection(rail), true, 'off: a live pick leaves it open');
+});
+
+test('auto-collapse off is read back from the stored preference', async () => {
+  const { mod, rail } = await setup({
+    contexts: autoCollapseContexts(),
+    local: { 'deepsteve-context-sidebar': '1', 'deepsteve-context-archived': '1',
+      'deepsteve-context-archived-autocollapse': '0' },
+  });
+  mod.setActiveContext('ctxa');
+  assert.strictEqual(isOpenSection(rail), true);
+  assert.deepStrictEqual(archivedMenuFor(rail).children.map(i => i.textContent), ['   Auto-collapse']);
+});
+
 test('rows carry no tooltip; the hint says right-click and drag once', async () => {
   const { toggle, rail } = await setup({ contexts: [CTX_A] });
   toggle.listeners.click();
