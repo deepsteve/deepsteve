@@ -87,8 +87,7 @@ const HASH_COMMANDS = [
   { id: 'terminal', name: 'terminal', description: 'Open a plain shell tab' },
   { id: 'tab',      name: 'tab',      description: 'Rename current tab',     argument: '<name>' },
   { id: 'close',    name: 'close',    description: 'Close current tab' },
-  // Must stay below `close`: the filter matches descriptions too, so `#close` lists this
-  // one as well, and Enter picks the first match.
+  // Its description matches `#close` too; getFilteredCommands ranks the name match first.
   { id: 'autonomous', name: 'autonomous', description: 'Close deepsteve session when finished' },
   { id: 'settings', name: 'settings', description: 'Open settings' },
   { id: 'mods',     name: 'mods',     description: 'Open mods/marketplace' },
@@ -109,10 +108,14 @@ function getFilteredCommands() {
   if (lockedCommand) return [lockedCommand];
   if (!buffer) return HASH_COMMANDS;
   const q = buffer.toLowerCase();
-  return HASH_COMMANDS.filter(cmd => {
-    const text = cmd.name + ' ' + cmd.description;
-    return text.toLowerCase().includes(q);
-  });
+  // Name matches first, then description-only ones, so the highlighted entry that
+  // Tab completes and Enter runs is the command being typed: `#ta` is #tab, though
+  // #terminal's description ("shell tab") matches too. The sort is stable, so
+  // HASH_COMMANDS order still breaks ties.
+  const rank = (cmd) => cmd.name.startsWith(q) ? 0 : cmd.name.includes(q) ? 1 : 2;
+  return HASH_COMMANDS
+    .filter(cmd => (cmd.name + ' ' + cmd.description).toLowerCase().includes(q))
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 function activate(container) {
@@ -195,6 +198,8 @@ function renderList() {
       hashSpan.className = 'hash-command-prefix';
       hashSpan.textContent = '#';
       const textSpan = document.createElement('span');
+      // Same color as the `#` and the list's names, so a command reads as one word.
+      textSpan.className = 'hash-command-name-highlight';
       textSpan.textContent = buffer;
       inputDisplay.appendChild(hashSpan);
       inputDisplay.appendChild(textSpan);
@@ -384,22 +389,22 @@ export function beforeSend(data, container, term) {
       return true;
     }
 
-    // Tab — select next/cycle
+    // Tab autocompletes the highlighted command into the input line and never runs
+    // anything — Enter runs. It used to cycle the highlight when several commands
+    // matched, so `#te` + Tab quietly moved to #autonomous (its description matches
+    // "te") and the Enter that followed ran that instead. Arrows move the highlight.
+    // Shift+Tab ('\x1b[Z') falls through to the consume-everything line below.
     if (data === '\t') {
-      const filtered = getFilteredCommands();
-      if (filtered.length > 0) {
-        // If only one match and not locked, auto-complete the command name
-        if (filtered.length === 1 && !lockedCommand) {
-          const cmd = filtered[0];
+      if (!lockedCommand) {
+        const filtered = getFilteredCommands();
+        const cmd = filtered[selectedIndex] || filtered[0];
+        if (cmd) {
           buffer = cmd.name;
           if (cmd.argument) {
             lockedCommand = cmd;
             buffer += ' ';
           }
           selectedIndex = 0;
-          renderList();
-        } else {
-          selectedIndex = (selectedIndex + 1) % filtered.length;
           renderList();
         }
       }

@@ -97,7 +97,7 @@ async function setup({ screen = [], term: givenTerm = null } = {}) {
   // this may a screen that reads 'empty' overrule a non-empty mirror.
   const settle = () => { term.writeParsed(); clockOffset += 1000; };
 
-  return { mod, calls, key, type, term, settle };
+  return { mod, calls, key, type, term, settle, container };
 }
 
 // ------------------------------------------------------- baseline: still works
@@ -148,6 +148,60 @@ test('#close + Enter still closes, though #autonomous matches "close" too', asyn
   type('#close');
   key('\r');
   assert.deepStrictEqual(calls, [['close']]);
+});
+
+// ------------------------------------------------- Tab completes, Enter runs
+//
+// Tab used to cycle the highlight whenever more than one command matched. The
+// filter matches descriptions too, so `#te` lists #autonomous ("deepsteve") under
+// #terminal, Tab moved to it, and the Enter that followed ran the wrong command.
+
+test('Tab completes the highlighted command and runs nothing', async () => {
+  const { calls, key, type } = await setup();
+  type('#te');
+  assert.strictEqual(key('\t'), true);
+  assert.strictEqual(key('\t'), true);
+  assert.deepStrictEqual(calls, []);
+  key('\r');
+  assert.deepStrictEqual(calls, [['terminal']]);
+});
+
+test('Tab after an arrow completes the command the arrow picked', async () => {
+  const { calls, key, type } = await setup();
+  type('#te');
+  key('\x1b[B');            // highlight #autonomous
+  key('\t');
+  assert.deepStrictEqual(calls, []);
+  key('\r');
+  assert.deepStrictEqual(calls, [['autonomous']]);
+});
+
+test('Tab on a command with an argument locks it, ready for the argument', async () => {
+  const { calls, key, type } = await setup();
+  type('#ta');
+  key('\t');
+  type('myname');
+  key('\r');
+  assert.deepStrictEqual(calls, [['tab', 'myname']]);
+});
+
+test('Tab with no match runs nothing and keeps the palette open', async () => {
+  const { calls, key, type } = await setup();
+  type('#zzz');
+  assert.strictEqual(key('\t'), true);
+  assert.strictEqual(key('x'), true);   // still consumed: the palette is open
+  assert.deepStrictEqual(calls, []);
+});
+
+test('the typed command name has the same color class as the list', async () => {
+  const { type, container } = await setup();
+  type('#ter');
+  const popup = container.children.at(-1);
+  const input = popup.children[0];
+  // The fake element's innerHTML = '' does not drop children, so read the last render.
+  const spans = input.children.slice(-3, -1);   // the last child is the cursor
+  assert.deepStrictEqual(spans.map(s => s.textContent), ['#', 'ter']);
+  assert.strictEqual(spans[1].className, 'hash-command-name-highlight');
 });
 
 // ------------------------------------------- #591: the leading-space form works
