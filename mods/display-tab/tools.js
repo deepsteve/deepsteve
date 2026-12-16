@@ -240,9 +240,9 @@ function init(context) {
 
   return {
     create_display_tab: {
-      description: 'Create a new browser tab displaying arbitrary HTML content (charts, dashboards, reports). The HTML is rendered in a sandboxed iframe. Supply the page EITHER inline via html OR — cheaper, preferred when the page already exists on disk — via file_path, which the server reads itself so you do not re-emit the document as output tokens. The page is served from the deepsteve origin, so use window.location.origin or relative /api/... URLs to call back into deepsteve; never hard-code a port. Pass your DEEPSTEVE_SESSION_ID so the tab opens in the same browser window and is scoped to your Project view (it appears only in the project you spawned it from, like a regular session tab). Pass `decision` to add a row of buttons, then call await_decision with the returned id to receive the click. Pass `locked: true` for a page the user wants kept: a locked tab cannot be closed until someone unlocks it.',
+      description: 'Create a new browser tab displaying arbitrary HTML content (charts, dashboards, reports). The HTML is rendered in a sandboxed iframe. Supply the page EITHER inline via html OR — cheaper, preferred when the page already exists on disk — via file_path, which the server reads itself so you do not re-emit the document as output tokens. The page is served from the deepsteve origin, so use window.location.origin or relative /api/... URLs to call back into deepsteve; never hard-code a port. The tab opens in your browser window and is scoped to your Project view (it appears only in the project you spawned it from, like a regular session tab); the server reads your session off the MCP request, so session_id can be omitted. Pass `decision` to add a row of buttons, then call await_decision with the returned id to receive the click. Pass `locked: true` for a page the user wants kept: a locked tab cannot be closed until someone unlocks it.',
       schema: {
-        session_id: z.string().describe('Your DEEPSTEVE_SESSION_ID env var — targets the correct browser window and scopes the tab to your project'),
+        session_id: z.string().optional().describe('Your DEEPSTEVE_SESSION_ID — targets the correct browser window and scopes the tab to your project. Auto-detected from the MCP request when omitted or not a running session'),
         html: z.string().optional().describe('Full HTML content to display (can include inline CSS/JS, e.g. Chart.js visualizations). Mutually exclusive with file_path'),
         file_path: z.string().optional().describe('Absolute path to an HTML file the server reads instead of you passing html. Mutually exclusive with html'),
         replacements: z.record(z.string()).optional().describe('Literal find→replace pairs applied to the HTML server-side, e.g. {"%%CHANNEL%%": "slot-ab3f9c12"} — lets a file on disk stay a reusable template'),
@@ -251,7 +251,7 @@ function init(context) {
         locked: z.boolean().optional().describe('Lock the tab so it cannot be closed — by the user\'s ✕ or by close_display_tab — until it is unlocked (update_display_tab with locked:false, or the tab\'s right-click menu). Default false'),
         view: z.string().optional().describe(SPAWN_VIEW_DESCRIPTION),
       },
-      handler: async ({ session_id, html, file_path, replacements, name, decision: rawDecision, locked, view }) => {
+      handler: async ({ session_id, html, file_path, replacements, name, decision: rawDecision, locked, view }, extra) => {
         const spawnView = cleanSpawnView(view);
         if (spawnView.error) return { content: [{ type: 'text', text: spawnView.error }], isError: true };
         const resolved = resolveHtml({ html, file_path, replacements });
@@ -260,18 +260,26 @@ function init(context) {
         }
         html = resolved.html;
 
+        // The owner is the session_id passed when it names a running session, else the session
+        // whose MCP request this is. An agent that passed "${DEEPSTEVE_SESSION_ID}" unexpanded
+        // used to get an unscoped tab, which showed in every project (a scheduled run's report
+        // landed in an unrelated project's tab bar).
+        const fromRequest = projectScope.callerShellId(extra);
+        const ownerId = shells.has(session_id) ? session_id
+          : (fromRequest && shells.has(fromRequest) ? fromRequest : session_id);
+
         let config = null;
         if (rawDecision) {
           const norm = decision.normalizeDecision(rawDecision);
           if (norm.error) return { content: [{ type: 'text', text: norm.error }], isError: true };
           // A click on a tab whose owner is not a live session would answer nobody.
-          if (!shells.has(session_id)) {
-            return { content: [{ type: 'text', text: `A decision tab needs a live owner: "${session_id}" is not a running session. Pass your own DEEPSTEVE_SESSION_ID.` }], isError: true };
+          if (!shells.has(ownerId)) {
+            return { content: [{ type: 'text', text: `A decision tab needs a live owner: "${ownerId}" is not a running session. Pass your own DEEPSTEVE_SESSION_ID.` }], isError: true };
           }
           config = norm.config;
         }
 
-        const caller = shells.get(session_id);
+        const caller = shells.get(ownerId);
         const windowId = caller?.windowId || null;
         // Scope the display tab to the caller's context: the Context Views filter
         // matches a tab's cwd against each context's folders (prefix). Without a cwd
@@ -284,9 +292,9 @@ function init(context) {
         // Before the open goes out: the lock's state broadcast must reach the browser first.
         if (locked) setDisplayTabLocked(id, true);
         if (config) {
-          store.set(id, { ownerSessionId: session_id, name: tabName, config, status: 'open', createdAt: Date.now(), decidedAt: null, choice: null });
+          store.set(id, { ownerSessionId: ownerId, name: tabName, config, status: 'open', createdAt: Date.now(), decidedAt: null, choice: null });
         }
-        log(`[MCP] create_display_tab: id=${id}, name=${tabName}, caller=${session_id}, cwd=${cwd || '(none)'}, source=${file_path ? `file:${file_path}` : 'inline'}${replacements ? `, replacements=${resolved.applied} applied/${resolved.unmatched} unmatched` : ''}${config ? `, decision=${config.buttons.length} buttons` : ''}${locked ? ', locked' : ''}`);
+        log(`[MCP] create_display_tab: id=${id}, name=${tabName}, caller=${ownerId}${ownerId !== session_id ? ` (passed ${session_id})` : ''}, cwd=${cwd || '(none)'}, source=${file_path ? `file:${file_path}` : 'inline'}${replacements ? `, replacements=${resolved.applied} applied/${resolved.unmatched} unmatched` : ''}${config ? `, decision=${config.buttons.length} buttons` : ''}${locked ? ', locked' : ''}`);
 
         // The list goes out BEFORE the open, so a browser in Decision Tab mode already knows
         // the tab it is about to create is a decision — otherwise it would read as an
@@ -298,7 +306,7 @@ function init(context) {
         // openerId / view (#726): the browser files the tab under project views — the explicit
         // `view`, else every view the calling tab is in, so an analytics agent's charts land in
         // Analytics beside it.
-        const viewFields = { openerId: caller ? session_id : null, ...(spawnView.view ? { view: spawnView.view } : {}) };
+        const viewFields = { openerId: caller ? ownerId : null, ...(spawnView.view ? { view: spawnView.view } : {}) };
         // #741: an agent's page lands behind what the user is looking at, marked new.
         if (context.settings?.agentTabsOpenInBackground !== false) viewFields.background = true;
         const openMsg = JSON.stringify({ type: 'open-display-tab', id, name: tabName, cwd, windowId, ...viewFields });
