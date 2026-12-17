@@ -4,6 +4,9 @@
 // one exception (the user just asked to see the run), and the global
 // `scheduledTasksOpenInBackground` setting can turn the whole thing off — read live,
 // so toggling it in Settings needs no restart.
+//
+// The same split decides whether a run is autonomous: a run that opens in the background
+// is marked as if `#autonomous` had been typed on it, when its prompt is typed.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -17,6 +20,8 @@ process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-sched-bg-home-'));
 const { init, registerRoutes } = require('../../mods/scheduled-tasks/tools.js');
 
 const opens = []; // every open-session message runTask delivered
+const deliveries = []; // { id, options } per deliverPromptWhenReady call
+const marked = []; // { id, on } per setAutonomous call
 
 // Minimal daemon stand-in: enough for runTask to reach its deliverToWindow call
 // without spawning anything real. Settings is mutated in place, exactly like the
@@ -39,7 +44,8 @@ const ctx = {
   emitSessionOpen: () => {},
   watchClaudeSessionDir: () => {},
   unwatchClaudeSessionDir: () => {},
-  deliverPromptWhenReady: () => {},
+  deliverPromptWhenReady: (id, _prompt, options) => deliveries.push({ id, options }),
+  setAutonomous: (e, id, on) => { e.autonomous = on; marked.push({ id, on }); },
   validateWorktree: (n) => n,
   handleShellGone: () => {},
   saveState: () => {},
@@ -109,4 +115,49 @@ test('the panel Run-now button always opens in the foreground', async () => {
   assert.strictEqual(opens.length, 1);
   assert.strictEqual(lastOpen().background, false,
     'the user explicitly clicked Run now, so the tab should be focused');
+});
+
+// What the real deliverPromptWhenReady does at the keystroke: onDeliver, if there is one.
+function typePrompt() {
+  const d = deliveries[deliveries.length - 1];
+  if (d.options && d.options.onDeliver) d.options.onDeliver(d.id);
+  return d.id;
+}
+
+test('a run that opens in the background is autonomous once its prompt is typed', async () => {
+  settings.scheduledTasksOpenInBackground = true;
+  const taskId = await makeTask();
+  deliveries.length = 0; marked.length = 0;
+  await tools.run_scheduled_task_now.handler({ id: taskId }, {});
+  const id = deliveries[0].id;
+  assert.deepStrictEqual(marked, [], 'not before the prompt is typed: a held prompt is a run waiting for someone');
+  assert.ok(!ctx.shells.get(id).autonomous);
+  typePrompt();
+  assert.deepStrictEqual(marked, [{ id, on: true }]);
+  assert.strictEqual(ctx.shells.get(id).autonomous, true);
+});
+
+test('a run that opens in the foreground stays an ordinary tab', async () => {
+  // Two tasks: a second run of one task would be skipped while the first is live.
+  const panelTask = await makeTask();
+  const settingOffTask = await makeTask();
+  settings.scheduledTasksOpenInBackground = true;
+  deliveries.length = 0; marked.length = 0;
+  runViaPanel(panelTask); // Run now: the user is watching
+  typePrompt();
+  settings.scheduledTasksOpenInBackground = false;
+  await tools.run_scheduled_task_now.handler({ id: settingOffTask }, {});
+  typePrompt();
+  settings.scheduledTasksOpenInBackground = true;
+  assert.strictEqual(deliveries.length, 2);
+  assert.deepStrictEqual(marked, []);
+});
+
+test('a run closed before its prompt is typed marks nothing', async () => {
+  const taskId = await makeTask();
+  deliveries.length = 0; marked.length = 0;
+  await tools.run_scheduled_task_now.handler({ id: taskId }, {});
+  ctx.shells.delete(deliveries[0].id);
+  typePrompt();
+  assert.deepStrictEqual(marked, []);
 });

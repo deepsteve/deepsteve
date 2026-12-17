@@ -197,6 +197,10 @@ Tests: `test/unit/session-asking.test.js` (the summary, on real captures) and th
 - The daemon sets `autonomous` on the entry and sends `{type:'autonomous'}` to the session's clients.
   The tab draws dimmed (`.tab.autonomous`).
 
+A scheduled run that opens in the background gets the flag as its task prompt is typed, with no
+"close your session" message, since the scheduled-run contract already closes the tab
+([scheduled-tasks.md](scheduled-tasks.md)).
+
 Three rules:
 - **The flag goes on in `onDeliver`, not at the request.** A prompt held behind a dialog belongs to an
   agent that is waiting for input, and a tab in that state must not be dimmed.

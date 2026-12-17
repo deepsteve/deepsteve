@@ -753,18 +753,31 @@ function runTask(task, reason, { foreground = false } = {}) {
   });
   wireShellOutput(id);
   emitSessionOpen(id);
+  // `background` tells the client to leave the new tab *unfocused* (#600) — a scheduled
+  // fire must not yank the user off whatever they were doing. Read live off ctx.settings
+  // (which is mutated in place), so the setting takes effect with no restart.
+  const background = !foreground && ctx.settings.scheduledTasksOpenInBackground !== false;
   // Deliver the task prompt. For MCP-capable agents (Claude Code and Codex), wrap it with
   // the scheduled-run contract so the agent self-reports start/finish (#525);
   // agents without deepsteve MCP get the raw prompt as before — except that an
   // isolated run must always be told its work area is disposable (#565), and a repo's
   // CONTEXT.md reaches every agent (#708). scheduledRunPrompt picks the fragments.
+  //
+  // A run that opens in the background is autonomous, as if `#autonomous` had been typed
+  // on it, so a view that hides autonomous tabs keeps it out of the strip. The flag goes on
+  // when the prompt is typed, the moment `#autonomous` sets it, and for the same reason: a
+  // prompt held behind a dialog is a run waiting for someone. It goes off by itself when
+  // the run stops without closing its tab. A run that opens in front of you (the panel's
+  // Run now, or the setting off) is one you are watching, and stays an ordinary tab.
   if (task.prompt) {
     const iso = worktree ? {
       path: path.join(cwd, '.claude', 'worktrees', worktree),
       branch: `worktree-${worktree}`, repoRoot: cwd,
     } : null;
-    deliverPromptWhenReady(id, scheduledRunPrompt(task, { mcpWired, iso, context: projectContext, component }),
-      { retryCodexEnter: agentType === 'codex' });
+    deliverPromptWhenReady(id, scheduledRunPrompt(task, { mcpWired, iso, context: projectContext, component }), {
+      retryCodexEnter: agentType === 'codex',
+      ...(background && { onDeliver: () => { const e = shells.get(id); if (e) ctx.setAutonomous(e, id, true); } }),
+    });
   }
   if (agentConfig.supportsSessionWatch) watchClaudeSessionDir(id);
   sessionEngine.onExit(id, () => {
@@ -813,11 +826,7 @@ function runTask(task, reason, { foreground = false } = {}) {
   saveTasks();
   broadcastTasks();
   // No windowId and no openBrowser: unattended. The tab queues (pendingOpens)
-  // and appears when a browser next connects. `background` additionally tells the
-  // client to leave the new tab *unfocused* (#600) — a scheduled fire must not
-  // yank the user off whatever they were doing. Read live off ctx.settings (which
-  // is mutated in place), so the setting takes effect with no restart.
-  const background = !foreground && ctx.settings.scheduledTasksOpenInBackground !== false;
+  // and appears when a browser next connects; `background` (above) leaves it unfocused.
   deliverToWindow({ type: 'open-session', id, cwd, name, windowId: null, prefill: true, background }, null);
   return id;
 }
