@@ -1660,8 +1660,9 @@ test('picking All out of a view whose last tab closed → the remembered tab (#7
 
 // ------------------------------------------------------------- layout button (⊞)
 
-// The ⊞ at the right of a project row: drawn by this module, its layouts injected (app.js wires
-// project-layout.js). Every project row has one; All does not.
+// The ⊞ on a project row, left of its count: drawn by this module, its layouts injected (app.js
+// wires project-layout.js). A click opens the desktop, a right-click the layout menu. Every
+// project row has one; All does not.
 const layoutCb = (log, layouts = {}) => ({
   layoutMenu: (ctx) => [
     { id: 'tabs', label: 'Tabs', current: (layouts[ctx.id] || 'tabs') === 'tabs' },
@@ -1675,7 +1676,7 @@ const layoutButtonOf = (row) => row.children.find(c => c.className.split(' ').in
 // Literals, not CTX_A/CTX_B: archiveContext() earlier in this file mutates CTX_B in place.
 const layoutContexts = () => [{ id: 'ctxa', name: 'Alpha', dirs: ['/repo/a'] }, { id: 'ctxb', name: 'Beta', dirs: ['/repo/b'] }];
 
-test('every project row ends in a ⊞ layout button, lit while its layout is not Tabs; All has none', async () => {
+test('every project row has a ⊞ left of its count, lit while its layout is not Tabs; All has none', async () => {
   const log = [];
   const { toggle, rail } = await setup({ contexts: layoutContexts(), tabs: { t1: '/repo/a' }, extraCb: layoutCb(log, { ctxb: 'desktop' }) });
   toggle.listeners.click();
@@ -1683,23 +1684,39 @@ test('every project row ends in a ⊞ layout button, lit while its layout is not
   assert.strictEqual(layoutButtonOf(all), undefined, 'All is not a project');
   const a = layoutButtonOf(alpha);
   assert.strictEqual(a.textContent, '⊞');
-  assert.strictEqual(alpha.children[alpha.children.length - 1], a, 'at the right, after the count');
-  assert.strictEqual(a.title, 'Choose a layout');
+  assert.deepStrictEqual(alpha.children.map(c => c.className),
+    ['context-row-icon', 'context-row-label', 'context-row-layout', 'context-row-new', 'context-row-count'],
+    'after the label, before the new-tab ring and the count');
+  assert.strictEqual(a.title, 'Show the desktop');
   assert.ok(!a.classList.contains('on'), 'Tabs is the default, so unlit');
   assert.ok(layoutButtonOf(beta).classList.contains('on'), 'a desktop project is lit');
 });
 
-test('the ⊞ menu lists the layouts with the current one ticked; a pick selects the project, then the layout', async () => {
+test('a click on ⊞ opens the desktop at once: the project is picked, then laid out as Desktop', async () => {
   const log = [];
   const { mod, toggle, rail } = await setup({ contexts: layoutContexts(), extraCb: layoutCb(log) });
   toggle.listeners.click();
-  const beta = railChildren(rail, 'context-list')[0].children[2];
-  const btn = layoutButtonOf(beta);
+  const btn = layoutButtonOf(railChildren(rail, 'context-list')[0].children[2]);
   let stopped = 0;
   btn.listeners.mousedown({ stopPropagation: () => stopped++ });
   assert.strictEqual(stopped, 1, 'a press on ⊞ is not a press on the row: no select, no drag');
+  const before = createdEls.length;
   btn.listeners.click({ stopPropagation: () => {} });
-  const menu = createdEls.filter(el => el.className.includes('context-layout-menu')).pop();
+  assert.strictEqual(mod.getActiveContextId(), 'ctxb');
+  assert.deepStrictEqual(log, [['picked', 'ctxb'], ['pick', 'ctxb', 'desktop']], 'selected first, so the desktop is shown where you are');
+  assert.ok(!createdEls.slice(before).some(el => el.className.includes('context-layout-menu')), 'no menu in the way');
+});
+
+test('a right-click on ⊞ lists the layouts with the current one ticked, instead of the row menu', async () => {
+  const log = [];
+  const { mod, toggle, rail } = await setup({ contexts: layoutContexts(), extraCb: layoutCb(log) });
+  toggle.listeners.click();
+  const btn = layoutButtonOf(railChildren(rail, 'context-list')[0].children[2]);
+  let stopped = 0;
+  btn.listeners.contextmenu({ preventDefault: () => {}, stopPropagation: () => stopped++, clientX: 0, clientY: 0 });
+  assert.strictEqual(stopped, 1, "the row's own menu does not open too");
+  const menu = createdEls.filter(el => el.className.includes('context-row-menu')).pop();
+  assert.ok(menu.className.includes('context-layout-menu'));
   assert.deepStrictEqual(menu.children.map(i => i.textContent), ['✓ Tabs', '   Desktop']);
 
   menu.children[1].onclick();

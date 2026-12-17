@@ -1,6 +1,7 @@
 /**
- * Project layouts — how a project's tabs are laid out, picked from the ⊞ button at the right of
- * the project's row in the projects rail (context-views.js draws the button and its menu).
+ * Project layouts — how a project's tabs are laid out. The ⊞ on the project's row in the
+ * projects rail opens its desktop, and right-clicked offers every layout (context-views.js draws
+ * the button and its menu).
  *
  *   - Tabs: one terminal at a time, the strip switching between them. The default.
  *   - Overview — tall / Overview — tiled: overview mode's grid. overview-mode.js owns both, per

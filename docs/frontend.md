@@ -174,16 +174,17 @@ four `--ds-context-*` tokens ([docs/themes.md](themes.md)); `0s` opts a theme ou
 
 ## Project layouts (`public/js/project-layout.js`)
 
-Every project row in the rail ends in a **⊞** (`.context-row-layout`, after the tab count; the
-collapsed rail hides it, and "All" has none). It opens a menu of the project's layouts: **Tabs**
-(the default: one terminal at a time), **Overview — tall** and **Overview — tiled** (overview
-mode's grid, offered only while overview is enabled in Settings), and **Desktop**. The current
-one is ticked, and the ⊞ is lit (`.on`) while it is anything but Tabs. Picking a layout picks the
-project first, because overview only ever switches the place on screen.
+Every project row in the rail has a **⊞** (`.context-row-layout`) left of its tab count; the
+collapsed rail hides it, and "All" has none. A click opens the project's **Desktop**: it picks the
+project and lays it out as one. A right-click opens a menu of every layout: **Tabs** (the default:
+one terminal at a time), **Overview — tall** and **Overview — tiled** (overview mode's grid,
+offered only while overview is enabled in Settings), and **Desktop**. The current one is ticked,
+and the ⊞ is lit (`.on`) while it is anything but Tabs. Either way the project is picked first,
+because overview only ever switches the place on screen.
 
 - **Desktop** puts the terminals away. `#project-desktop` sits over `#terminals` (the cards grid's
-  z-index) with one icon per tab on screen in the strip, in strip order, filling columns from the
-  top left. An icon is named with the tab's Summary — its one-liner (`one-liners.js`): Custom
+  z-index) with one icon per tab on screen in the strip, in strip order, filling rows left to
+  right from the top left. An icon is named with the tab's Summary — its one-liner (`one-liners.js`): Custom
   Label, else Claude Code's title, else the first prompt — and an agent with none yet, or any
   other kind of tab, shows its tab name. The glyph says the kind; the tab you were on is ringed;
   a tab waiting for you carries overview's green dot. Clicking an icon opens its tab.

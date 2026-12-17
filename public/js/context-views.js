@@ -692,6 +692,9 @@ function makeRow(id, name, active, ctx) {
   label.textContent = name;
   row.appendChild(label);
 
+  // The ⊞, left of the new-tab ring and the count (so the ring stays beside the count it adds to).
+  if (ctx && cb.layoutMenu) row.appendChild(makeLayoutButton(ctx));
+
   // The "new tab" ring (#741). Always present and toggled by .has-new, so paintNewMarks() can
   // flip it without rebuilding the row. Collapsed, it floats onto the icon like the tab badge.
   const newMark = document.createElement('span');
@@ -708,8 +711,6 @@ function makeRow(id, name, active, ctx) {
     count.title = n + (n === 1 ? ' tab' : ' tabs');
     row.appendChild(count);
   }
-
-  if (ctx && cb.layoutMenu) row.appendChild(makeLayoutButton(ctx));
 
   if (ctx) {
     // Real contexts: Edit/Delete via right-click menu (keeps the row to just
@@ -743,18 +744,19 @@ function makeRow(id, name, active, ctx) {
 const layoutButtons = new Map();
 
 /**
- * The ⊞ at the right of a project's row: how the project's tabs are laid out (Tabs, the two
- * overview grids, Desktop). The layouts are project-layout.js's, injected as cb.layoutMenu /
- * cb.pickLayout / cb.layoutOf; this module only draws the button and its menu. Lit while the
- * project has a layout other than Tabs.
+ * The ⊞ on a project's row, left of its tab count. A click opens the project's desktop: it picks
+ * the project and lays it out as Desktop. A right-click opens the menu of every layout (Tabs, the
+ * two overview grids, Desktop), which is the way back to Tabs. The layouts are
+ * project-layout.js's, injected as cb.layoutMenu / cb.pickLayout / cb.layoutOf; this module only
+ * draws the button and its menu. Lit while the project has a layout other than Tabs.
  */
 function makeLayoutButton(ctx) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'context-row-layout';
   btn.textContent = '⊞';
-  btn.title = 'Choose a layout';
-  btn.setAttribute('aria-label', `Layout for ${ctx.name}`);
+  btn.title = 'Show the desktop';
+  btn.setAttribute('aria-label', `Show ${ctx.name}'s desktop`);
   btn.classList.toggle('on', (cb.layoutOf?.(ctx) || 'tabs') !== 'tabs');
   layoutButtons.set(ctx.id, btn);
   // Not a press on the row: no select on release, and no drag.
@@ -762,10 +764,21 @@ function makeLayoutButton(ctx) {
   btn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    const r = btn.getBoundingClientRect();
-    showLayoutMenu(r.left, r.bottom + 2, ctx);
+    pickLayout(ctx, 'desktop');
+  });
+  // Its own menu, not the row's.
+  btn.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showLayoutMenu(e.clientX, e.clientY, ctx);
   });
   return btn;
+}
+
+/** Lay `ctx` out as `layout`, picking it first: a layout is shown where you are. */
+function pickLayout(ctx, layout) {
+  selectContext(ctx.id);
+  cb.pickLayout?.(ctx, layout);
 }
 
 /** Re-derive which ⊞ buttons are lit — a layout was picked, or overview was switched by its key. */
@@ -776,16 +789,13 @@ export function paintLayoutButtons() {
   }
 }
 
-/** The ⊞ menu. Picking a layout picks the project too: a layout is shown where you are. */
+/** The ⊞'s right-click menu: every layout, the current one ticked. */
 function showLayoutMenu(x, y, ctx) {
   hideRowMenu();
   const menu = document.createElement('div');
   menu.className = 'context-menu context-row-menu context-layout-menu';
   for (const item of cb.layoutMenu(ctx)) {
-    addRowMenuItem(menu, `${item.current ? '✓ ' : '   '}${item.label}`, () => {
-      selectContext(ctx.id);
-      cb.pickLayout?.(ctx, item.id);
-    });
+    addRowMenuItem(menu, `${item.current ? '✓ ' : '   '}${item.label}`, () => pickLayout(ctx, item.id));
   }
   presentRowMenu(menu, x, y);
 }

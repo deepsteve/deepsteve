@@ -315,26 +315,27 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
 .view-card-prompt.empty { font-style: italic; opacity: 0.7; }
 
 /* ── Project layouts ──────────────────────────────────────────────────────────────────────────
-   The ⊞ at the right of a project's rail row (context-views.js) opens its layout menu, and is lit
-   (.on) while the project is laid out other than as Tabs. The Desktop layout (project-layout.js)
-   puts #project-desktop over #terminals at the cards grid's z-index: one icon per tab on screen,
-   filling columns from the top left, each a window closed to a tile (the thick top border is its
-   title bar) over the tab's Summary. #project-desktop-tab, at the head of the strip, raises it. */
+   The ⊞ on a project's rail row, left of its tab count (context-views.js), opens the project's
+   desktop; right-clicked, its layout menu. It is lit (.on) while the project is laid out other
+   than as Tabs. The Desktop layout (project-layout.js) puts #project-desktop over #terminals at
+   the cards grid's z-index: one icon per tab on screen, filling rows left to right from the top
+   left, each a window closed to a tile (the thick top border is its title bar) over the tab's
+   Summary. #project-desktop-tab, at the head of the strip, raises it. */
 .context-row-layout {
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin: 0 -4px 0 0;
+  margin: 0;
   padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;
   color: var(--ds-text-secondary);
   font: inherit;
-  font-size: 15px;
+  font-size: 16.5px;
   line-height: 1;
   opacity: 0.6;
   cursor: pointer;
@@ -364,12 +365,9 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
 #project-desktop.hidden { display: none; }
 #project-desktop .desktop-icons {
   display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(auto-fill, 118px);
-  grid-auto-columns: 112px;
+  grid-template-columns: repeat(auto-fill, 112px);
+  grid-auto-rows: 118px;
   gap: 6px 8px;
-  height: 100%;
-  align-content: start;
   justify-content: start;
 }
 .desktop-icon {
