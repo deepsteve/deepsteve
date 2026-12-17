@@ -254,3 +254,30 @@ test('a cookie the server has already rejected costs zero handshakes', async () 
   await tick(5000);
   assert.strictEqual(mine().length, 1, 'and connects once the cookie is accepted again');
 });
+
+// --------------------------------------------------------------- a --refresh restart
+
+test('a forced --refresh restart reloads a page that was never asked to confirm', async () => {
+  reset();
+  let overlays = 0;
+  const initLiveReload = await load();
+  initLiveReload({ windowId: winId, onShowReloadOverlay: () => overlays++ });
+  await tick(200);
+  mine()[0]._open();
+
+  // `./restart.sh --force --refresh` skips /api/request-restart, so no confirm-restart ever
+  // arrives: the page is plain CONNECTED when the shutdown's reload message lands.
+  mine()[0]._emit('message', { data: JSON.stringify({ type: 'reload' }) });
+  assert.strictEqual(globalThis.window.__deepsteveReloadPending, true,
+    'the reload used to be ignored unless this page had confirmed, so a forced restart ' +
+    'never reloaded anything and the page kept running the old code');
+
+  // Hold the server "down" for good, so pollAndReload() parks in its first probe instead of
+  // navigating and re-arming the 3s meta-refresh watchdog forever. That probe is shared by
+  // every loop in the file and never settles, which is why this case comes last.
+  fetchImpl = () => new Promise(() => {});
+  mine()[0]._die({ wasClean: true, code: 1005 });
+  await tick(300);
+  assert.strictEqual(overlays, 1, 'the close hands the page to the reload, not to a reconnect');
+  assert.strictEqual(mine().length, 1, 'and no new socket is opened in front of the navigation');
+});

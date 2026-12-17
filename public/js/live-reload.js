@@ -5,6 +5,7 @@
  *   CONNECTED → (server sends confirm-restart) → CONFIRMING
  *   CONFIRMING → (user confirms) → CONFIRMED → (WS closes) → RELOADING
  *   CONFIRMING → (user declines) → CONNECTED
+ *   any → (server sends reload) → CONFIRMED   (a `--force --refresh` restart asks no page)
  *   CONNECTED → (WS closes unexpectedly) → RECONNECTING → (server back) → CONNECTED
  *   RELOADING → (server back) → page reload
  *
@@ -123,10 +124,13 @@ export function initLiveReload({ onMessage, onShowRestartConfirm, onShowReloadOv
           } else if (msg.type === 'confirm-restart') {
             if (state === State.CONNECTED || state === State.CONFIRMED) showConfirmInAllWindows(msg.impact);
           } else if (msg.type === 'reload') {
-            // Server is about to shut down with --refresh — mark for reload
-            if (state === State.CONFIRMED) {
-              window.__deepsteveReloadPending = true;
-            }
+            // The server is shutting down for a --refresh restart, which was already
+            // accepted — in a page's confirm dialog, or at Claude Code's permission prompt for
+            // `--force` (#504), which asks no page at all. So this is honored whatever state
+            // the page is in. It used to require CONFIRMED, which predates --force: every
+            // forced restart then left the page running the old code until someone hit ⌘R.
+            if (state !== State.RELOADING) setState(State.CONFIRMED);
+            window.__deepsteveReloadPending = true;
           } else if (onMessage) {
             onMessage(msg);
           }
