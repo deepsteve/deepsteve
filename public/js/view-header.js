@@ -305,6 +305,14 @@ function closeMenu() {
   menu = null;
 }
 
+/**
+ * Ask for a tab's Custom Label and save it, as "Custom Label…" in the row's menu does. Exported for
+ * a desktop icon's Rename (project-layout.js), which is named with the Summary.
+ */
+export function editCustomLabel(id, current) {
+  askCustomLabel(id, current);
+}
+
 function askCustomLabel(id, current) {
   const typed = globalThis.prompt('Custom Label:', current || '');
   if (typed === null) return;   // cancelled

@@ -431,6 +431,9 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
 }
 /* Hovered or focused, the whole Summary shows, over the icons below it. */
 .desktop-icon:hover, .desktop-icon:focus-visible { z-index: 1; outline: none; }
+/* An autonomous session, dimmed like its tab in the strip (.tab.autonomous). Still opens. */
+.desktop-icon.autonomous { opacity: 0.4; }
+.desktop-icon.autonomous:hover, .desktop-icon.autonomous:focus-visible { opacity: 0.75; }
 .desktop-icon:hover .desktop-icon-label,
 .desktop-icon:focus-visible .desktop-icon-label {
   display: block;

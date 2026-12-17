@@ -397,3 +397,31 @@ test('⌘O cycles tabs → overview → desktop → tabs, going by what is on sc
   state.ctx = null;   // All, Decision mode: no desktop in the cycle
   assert.strictEqual(mod.cycleKey(true), false);
 });
+
+test('an autonomous session is dimmed like its tab, and still opens', async () => {
+  const tabs = TABS.map(t => (t.id === 'a2' ? { ...t, autonomous: true } : t));
+  const { mod, state, icons } = await setup({ tabs });
+  mod.setLayout('desktop');
+  const a2 = icons()[2];
+  assert.ok(a2.className.includes('autonomous'));
+  assert.ok(!icons()[0].className.includes('autonomous'));
+  a2.listeners.click();
+  assert.deepStrictEqual(state.opened, ['a2']);
+
+  // The daemon clears it when the agent stops: the icon brightens on the next draw.
+  state.tabs = TABS;
+  mod.render();
+  assert.ok(!icons()[2].className.includes('autonomous'));
+});
+
+test("customLabelOf is the Custom Label the icon shows, for its Rename to start from", async () => {
+  const { mod, names } = await setup({ tabs: TABS, answers: { a1: { prompt: 'Fix CI', title: null, customLabel: 'Release prep', supported: true } } });
+  mod.setLayout('desktop');
+  await flush(); await flush();
+  assert.strictEqual(mod.customLabelOf('a1'), 'Release prep');
+  assert.strictEqual(names()[0], 'Release prep');
+  assert.strictEqual(mod.customLabelOf('t1'), null);
+  mod.onCustomLabel('a1', 'Ship it');   // the ping after a save
+  assert.strictEqual(mod.customLabelOf('a1'), 'Ship it');
+  assert.strictEqual(names()[0], 'Ship it', 'and the icon is renamed');
+});

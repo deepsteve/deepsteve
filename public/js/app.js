@@ -5933,7 +5933,7 @@ async function init() {
     // Every tab on screen in the strip, in its order — the filter and the selected view decide.
     desktopTabs: () => getVisibleTabIds().filter(id => sessions.has(id)).map((id) => {
       const s = sessions.get(id);
-      return { id, name: s.name || getDefaultTabName(s.cwd || ''), kind: tabKind(s), waiting: !!s.waitingForInput, current: id === activeId };
+      return { id, name: s.name || getDefaultTabName(s.cwd || ''), kind: tabKind(s), waiting: !!s.waitingForInput, current: id === activeId, autonomous: !!s.autonomous };
     }),
     overview: {
       enabled: () => isOverviewEnabled(),
@@ -5948,7 +5948,11 @@ async function init() {
     beforeShow: () => { ViewCards.dismiss(); ViewTasks.dismiss(); },
     onUpChanged: () => renderViewRows(),
     // Right-click on the desktop: an icon gets its tab's own menu, the empty space "New …".
-    iconMenu: (id, x, y) => TabManager.showTabMenu(id, x, y),
+    // An agent's icon is named with its Summary, so its Rename sets the Custom Label (which
+    // the Summary shows first); any other icon is named with its tab, and renames the tab.
+    iconMenu: (id, x, y) => TabManager.showTabMenu(id, x, y, tabKind(sessions.get(id)) === 'agent'
+      ? { onRename: () => ViewHeader.editCustomLabel(id, ProjectLayout.customLabelOf(id)) }
+      : {}),
     desktopMenu: (x, y) => TabManager.showBarMenu(x, y, [
       { label: 'New agent', onClick: () => quickNewSession() },
       { label: 'New terminal', onClick: () => quickNewSession({ agentType: 'terminal' }) },

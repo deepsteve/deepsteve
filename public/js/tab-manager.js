@@ -645,12 +645,13 @@ const TAB_INNER_HTML = `
 export const TabManager = {
   /**
    * Open a tab's right-click menu at (x, y) without a right-click on the tab — the project
-   * desktop's icons. The same menu, built from the same callbacks. False if there is no such tab.
+   * desktop's icons. The same menu, built from the same callbacks, with `overrides` replacing
+   * any of them (a desktop icon's Rename sets what the icon shows). False if there is no such tab.
    */
-  showTabMenu(sessionId, x, y) {
+  showTabMenu(sessionId, x, y, overrides = {}) {
     const callbacks = tabMenuCallbacks.get(document.getElementById('tab-' + sessionId));
     if (!callbacks) return false;
-    showContextMenu(x, y, sessionId, callbacks);
+    showContextMenu(x, y, sessionId, { ...callbacks, ...overrides });
     return true;
   },
 

@@ -189,10 +189,13 @@ because overview only ever switches the place on screen.
   right from the top left. An icon is named with the tab's Summary — its one-liner (`one-liners.js`): Custom
   Label, else Claude Code's title, else the first prompt — and an agent with none yet, or any
   other kind of tab, shows its tab name. The glyph says the kind; the tab you were on is ringed;
-  a tab waiting for you carries overview's green dot. Clicking an icon opens its tab.
+  a tab waiting for you carries overview's green dot; an autonomous session is dimmed, as its tab
+  is in the strip. Clicking an icon opens its tab, autonomous or not.
 - **Right-click on the desktop.** An icon opens its tab's own right-click menu — the strip's,
   built from the same per-tab callbacks (`TabManager.showTabMenu`), so Rename, Close, Fork and the
-  rest never drift between the two. The empty desktop opens the tab bar's empty-space menu with
+  rest never drift between the two — except that an agent icon's **Rename** sets the tab's Custom
+  Label (`ViewHeader.editCustomLabel`), because that, not the tab name, is what the icon shows; any
+  other icon renames its tab. The empty desktop opens the tab bar's empty-space menu with
   **New agent** and **New terminal** on top (`TabManager.showBarMenu`); both open in the project,
   as the + does. The pane stops the event, or tab-manager's document `contextmenu` listener would
   close the menu as it bubbled on.

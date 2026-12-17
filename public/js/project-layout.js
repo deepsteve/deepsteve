@@ -198,6 +198,11 @@ export function onCustomLabel(id, customLabel) {
   facts.onCustomLabel(id, customLabel);
 }
 
+/** A tab's Custom Label as last heard, for the icon's Rename to start from. */
+export function customLabelOf(id) {
+  return facts.get(id)?.customLabel || null;
+}
+
 function setUp(on) {
   if (up === on) return;
   up = on;
@@ -264,7 +269,8 @@ function iconName(t) {
 
 function icon(t) {
   const el = document.createElement('button');
-  el.className = `desktop-icon kind-${t.kind || 'other'}` + (t.current ? ' current' : '') + (t.waiting ? ' waiting' : '');
+  el.className = `desktop-icon kind-${t.kind || 'other'}` + (t.current ? ' current' : '') + (t.waiting ? ' waiting' : '')
+    + (t.autonomous ? ' autonomous' : '');   // dimmed as in the strip, and still opens
   el.dataset.id = t.id;
   el.title = `Open ${t.name}`;
   const tile = document.createElement('span');
@@ -289,7 +295,7 @@ function renderPane(ctx, tabs) {
   const showing = !!tabs && tabs.length > 0;
   pane.classList.toggle('hidden', !showing);
   if (!showing) { paneSig = null; return; }
-  const sig = JSON.stringify([ctx.id, tabs.map(t => [t.id, t.name, t.kind, !!t.current, !!t.waiting, iconName(t)])]);
+  const sig = JSON.stringify([ctx.id, tabs.map(t => [t.id, t.name, t.kind, !!t.current, !!t.waiting, !!t.autonomous, iconName(t)])]);
   if (sig === paneSig) return;
   paneSig = sig;
   pane.setAttribute('aria-label', `${ctx.name} desktop`);
