@@ -98,6 +98,12 @@ async function initMCP(context) {
   // Collect tool definitions from mods that have a tools.js file
   const modTools = {};  // { toolName: { description, schema, handler } }
   const toolOwner = new Map();  // toolName → modId, for the collision warning below
+  const modInstructions = new Map();  // modId → its `instructions` export, from started backends only
+  // Read when a server is built, so a backend started after boot is included from then on.
+  const serverOptions = () => {
+    const text = [...modInstructions.values()].join('\n\n');
+    return text ? { instructions: text } : {};
+  };
 
   // Cheap insurance if initMCP is ever called twice: a mod deleted since the last scan
   // must not linger in the index.
@@ -142,6 +148,11 @@ async function initMCP(context) {
         }
         // Set even when empty, so "has tools.js but exports nothing" is recorded.
         modToolIndex.set(modId, declared);
+      }
+      // A mod's word on when to reach for its tools. It joins the server's instructions, which
+      // a client puts in the agent's system prompt, so it is paid on every turn: keep it short.
+      if (typeof mod.instructions === 'string' && mod.instructions.trim()) {
+        modInstructions.set(modId, mod.instructions.trim());
       }
       startedBackends.add(modId);
       if (typeof mod.registerRoutes === 'function') {
@@ -211,7 +222,7 @@ async function initMCP(context) {
     const server = new McpServer({
       name: 'deepsteve',
       version: '1.0.0',
-    });
+    }, serverOptions());
 
     // Register all mod tools on this server instance
     for (const [name, def] of Object.entries(modTools)) {
@@ -265,7 +276,7 @@ async function initMCP(context) {
   }
 
   function createModernServer() {
-    const server = new v2.McpServer({ name: 'deepsteve', version: '1.0.0' });
+    const server = new v2.McpServer({ name: 'deepsteve', version: '1.0.0' }, serverOptions());
     for (const t of modernTools) {
       server.registerTool(t.name, t.config, (args, ctx) => t.handler(args, v1Extra(ctx)));
     }

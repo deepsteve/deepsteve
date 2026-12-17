@@ -47,7 +47,7 @@ function init(context) {
     },
   };
 }
-module.exports = { init };
+module.exports = { init, instructions: '  Use whoami to find out who you are.  ' };
 `;
 
 async function boot(t, { withSecurity = false, mcpLoadV2 } = {}) {
@@ -152,6 +152,20 @@ test('2025-era clients still get a session, through the same endpoint', async (t
     { shellId: 'shell-v2-legacy', echo: 'x' });
 
   assert.strictEqual(logs.filter((l) => /MCP: new session/.test(l)).length, 2, logs.join('\n'));
+});
+
+test("a mod's instructions reach clients of both eras", async (t) => {
+  const { url } = await boot(t);
+  const modern = await modernClient(url('shell-instr'));
+  t.after(() => modern.close());
+  assert.strictEqual(modern.getInstructions(), 'Use whoami to find out who you are.');
+
+  const v1 = await import('@modelcontextprotocol/sdk/client/index.js');
+  const v1Http = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+  const legacy = new v1.Client({ name: 'eras-v1-instr', version: '1.0.0' });
+  await legacy.connect(new v1Http.StreamableHTTPClientTransport(url('shell-instr-v1')));
+  t.after(() => legacy.close());
+  assert.strictEqual(legacy.getInstructions(), 'Use whoami to find out who you are.');
 });
 
 test('cancelling a held 2026-07-28 call aborts the handler signal', async (t) => {

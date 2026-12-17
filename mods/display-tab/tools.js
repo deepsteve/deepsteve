@@ -88,7 +88,33 @@ function decisionTabsMessage() {
 }
 
 function broadcastDecisionTabs() {
+  syncOwnerAsking();
   sendToClients(decisionTabsMessage());
+}
+
+/*
+ * A session with an unanswered decision is asking, the same as one showing a dialog: its tab
+ * gets the `?` and the "is asking" notification (docs/sessions.md#asking). The agent is inside
+ * await_decision, or has ended its turn waiting on it, so its screen shows no dialog to read.
+ * Called wherever the set of open decisions can change, and as a browser connects, which is
+ * the first look after a restart.
+ */
+let askingOwners = new Set();
+function syncOwnerAsking() {
+  if (!store || typeof ctx.setModAsking !== 'function') return;
+  const newest = new Map();  // owner → its newest open decision
+  for (const r of store.list()) {
+    if (r.status !== 'open') continue;
+    const cur = newest.get(r.ownerSessionId);
+    if (!cur || (r.createdAt || 0) >= (cur.createdAt || 0)) newest.set(r.ownerSessionId, r);
+  }
+  for (const owner of new Set([...askingOwners, ...newest.keys()])) {
+    const r = newest.get(owner);
+    ctx.setModAsking(owner, r
+      ? { kind: 'decision', text: (r.config && r.config.prompt) || r.name || '', fp: `decision:${r.id}` }
+      : null);
+  }
+  askingOwners = new Set(newest.keys());
 }
 
 // Also server.js's display-tab delete hook, so a tab the user ✕-closes (DELETE
@@ -249,11 +275,12 @@ function init(context) {
   const { shells, reloadClients, pendingOpens, log, displayTabs, setDisplayTab, sessionPaths, isDisplayTabLocked, setDisplayTabLocked } = context;
   // Lazy: nothing is read from disk until a decision tab is asked about.
   store = decision.createDecisionStore({ isLive: (id) => displayTabs.has(id) });
+  askingOwners = new Set();
   if (typeof context.registerDisplayTabHooks === 'function') {
     context.registerDisplayTabHooks('decision', {
       inject: injectDecisionBar,
       onDelete: forgetDecision,
-      onConnect: decisionTabsMessage,
+      onConnect: () => { syncOwnerAsking(); return decisionTabsMessage(); },
     });
   }
 
@@ -661,4 +688,10 @@ function registerRoutes(app, context) {
   });
 }
 
-module.exports = { init, registerRoutes };
+// Joins the deepsteve MCP server's instructions (mcp-server.js), which a client puts in every
+// agent's system prompt while this backend runs. Paid on every turn of every session: keep it short.
+const instructions = 'Ask the user questions — yes/no or multiple choice — with a decision tab, '
+  + 'not in plain text or with AskUserQuestion: call create_display_tab with a page showing what the '
+  + 'choice is about and `decision.buttons` for the answers, then await_decision with the returned id.';
+
+module.exports = { init, registerRoutes, instructions };

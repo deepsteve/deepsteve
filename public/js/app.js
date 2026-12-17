@@ -2175,14 +2175,15 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
           // commands overlay see the correct state. Do NOT raise the badge or
           // notification here — a reconnect restoring existing state is not
           // new activity the user has missed.
-          if (msg.waitingForInput) {
+          // A session can be asking while it works: an agent waiting on a decision tab.
+          if (msg.waitingForInput || msg.asking) {
             const sess = sessions.get(msg.id);
             if (sess) {
-              sess.waitingForInput = true;
+              if (msg.waitingForInput) sess.waitingForInput = true;
               sess.asking = msg.asking || null;
               TabManager.updateAsking(msg.id, sess.asking);
               updateTitle();
-              if (msg.id === activeId) setHashCommandsWaiting(true);
+              if (msg.waitingForInput && msg.id === activeId) setHashCommandsWaiting(true);
               notifyTabsChanged();
             }
           }
@@ -2308,7 +2309,8 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
         if (entry) {
           const [sid, s] = entry;
           s.waitingForInput = msg.waiting;
-          s.asking = msg.waiting ? (msg.asking || null) : null;
+          // The daemon decides what is asking; a decision tab keeps it on while the agent works.
+          s.asking = msg.asking || null;
           TabManager.updateAsking(sid, s.asking);
           if (sid === activeId) setHashCommandsWaiting(msg.waiting);
           s.scrollControl.syncViewport();
@@ -2330,7 +2332,7 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
         if (entry) {
           const [sid, s] = entry;
           const wasAsking = !!s.asking;
-          s.asking = s.waitingForInput ? (msg.asking || null) : null;
+          s.asking = msg.asking || null;
           TabManager.updateAsking(sid, s.asking);
           // News only when it STARTS asking. The next tab of a multi-question dialog is the
           // same conversation you are already in, and alerting on it is noise.

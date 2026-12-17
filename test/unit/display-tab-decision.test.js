@@ -423,6 +423,51 @@ test('onConnect hands a new browser window the waiting list', async () => {
   assert.deepStrictEqual(msg.inline.map(e => e.id), [id]);
 });
 
+// ── the owner is asking (docs/sessions.md#asking) ───────────────────────────
+
+test('the owner is asking while its decision is open, and stops once it is answered', async (t) => {
+  mockTime(t);
+  const w = world();
+  const asks = [];
+  w.ctx.setModAsking = (id, a) => asks.push([id, a]);
+  const id = await createDecision(w, { buttons: [{ label: 'Yes' }, { label: 'No' }], prompt: 'Ship it?' });
+  assert.deepStrictEqual(asks.at(-1), ['owner-1', { kind: 'decision', text: 'Ship it?', fp: `decision:${id}` }]);
+  assert.strictEqual(decide(w, id, { index: 0 }).statusCode, 200);
+  assert.deepStrictEqual(asks.at(-1), ['owner-1', null]);
+  t.mock.timers.tick(CLAIM_GRACE_MS);
+});
+
+test('a decided tab kept open is not asking; a follow-up asks again, named by the tab when it has no prompt', async (t) => {
+  mockTime(t);
+  const w = world();
+  const asks = [];
+  w.ctx.setModAsking = (id, a) => asks.push([id, a]);
+  const id = await createDecision(w, { buttons: [{ label: 'Yes' }], close_on_decision: false });
+  decide(w, id, { index: 0 });
+  assert.deepStrictEqual(asks.at(-1), ['owner-1', null]);
+  const r = await w.tools.update_display_tab.handler({ tab_id: id, html: PAGE, decision: { buttons: [{ label: 'Again' }] } });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.deepStrictEqual(asks.at(-1), ['owner-1', { kind: 'decision', text: 'Pick one', fp: `decision:${id}` }]);
+  t.mock.timers.tick(CLAIM_GRACE_MS);
+});
+
+test('a browser connecting re-marks the owner (the first look after a restart), and a ✕ clears it', async () => {
+  const w = world();
+  const id = await createDecision(w, { buttons: [{ label: 'Yes' }] });
+  const asks = [];
+  w.ctx.setModAsking = (sid, a) => asks.push([sid, a]);
+  w.hooks.get('decision').onConnect();
+  assert.deepStrictEqual(asks, [['owner-1', { kind: 'decision', text: 'Pick one', fp: `decision:${id}` }]]);
+  w.ctx.deleteDisplayTab(id);
+  assert.deepStrictEqual(asks.at(-1), ['owner-1', null]);
+});
+
+test('the mod tells agents to ask questions with a decision tab', () => {
+  assert.match(displayTab.instructions, /decision tab/);
+  assert.match(displayTab.instructions, /await_decision/);
+  assert.ok(displayTab.instructions.length < 400, 'it is paid on every turn of every session');
+});
+
 // ── await_decision ───────────────────────────────────────────────────────────
 
 function callerExtra(shellId, signal) {

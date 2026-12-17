@@ -111,7 +111,7 @@ function makeHarness({ agentType = 'claude', waitingForInput = true, screen = 'u
   const detector = sourceBetween('function stripEscapeSequences', 'function wireShellOutput');
   vm.runInNewContext(`${delivery}
 ${detector}
-result = { deliverPromptWhenReady, reclassifyWaiting, computeWaiting, setAutonomous, toggleAutonomous, PROMPT_READY_DEADLINE_MS }`, context);
+result = { deliverPromptWhenReady, reclassifyWaiting, computeWaiting, setAutonomous, toggleAutonomous, setModAsking, PROMPT_READY_DEADLINE_MS }`, context);
 
   const h = {
     ...context.result,
@@ -614,6 +614,59 @@ test('a session that answered its dialog is announced as no longer asking', asyn
   h.sweep();
   assert.deepStrictEqual(h.broadcasts.at(-1), { type: 'state', waiting: false, asking: null });
   assert.ok(h.logs.some((l) => l === `[asking] ${ID} answered (sweep)`), h.logs.join('\n'));
+});
+
+// A mod can say a session is asking: the display-tab mod does, for an unanswered decision.
+// The agent sits inside await_decision, which reads as working, so no dialog is on screen.
+const DECISION = { kind: 'decision', text: 'Ship it?', fp: 'decision:t1' };
+
+test('a pending decision is asking while the agent works, and clears when answered', async () => {
+  const h = makeHarness({ waitingForInput: false });
+  h.setModAsking(ID, DECISION);
+  assert.deepStrictEqual(h.broadcasts, [{ type: 'asking', asking: DECISION }]);
+  assert.strictEqual(h.entry.asking, undefined, 'e.asking stays the screen\'s: the Inbox and delivery holds read it');
+  h.setModAsking(ID, DECISION);
+  assert.strictEqual(h.broadcasts.length, 1, 'the same decision again is not news');
+  h.setModAsking(ID, null);
+  assert.deepStrictEqual(h.broadcasts.at(-1), { type: 'asking', asking: null });
+  assert.ok(h.logs.includes(`[asking] ${ID} decision: Ship it?`), h.logs.join('\n'));
+  assert.ok(h.logs.includes(`[asking] ${ID} decision answered`), h.logs.join('\n'));
+});
+
+test('an agent that ends its turn waiting on a decision is announced as asking, not finished', async () => {
+  const h = makeHarness({ waitingForInput: false, screen: 'waiting' });
+  h.setModAsking(ID, DECISION);
+  h.entry.composerLines = COMPOSER.EMPTY_COMPOSER;
+  h.sweep();
+  await h.step();
+  assert.deepStrictEqual(h.broadcasts.at(-1), { type: 'state', waiting: true, asking: DECISION });
+  // Back to work (the choice arrived as a prompt) with the decision still open: still asking.
+  h.setScreen('working');
+  h.sweep();
+  assert.deepStrictEqual(h.broadcasts.at(-1), { type: 'state', waiting: false, asking: DECISION });
+});
+
+test('a dialog on screen is shown over a pending decision, and the decision comes back after it', async () => {
+  const h = makeHarness({ waitingForInput: false, screen: 'waiting' });
+  h.setModAsking(ID, DECISION);
+  h.entry.composerLines = DIALOGS.PERMISSION_CURSOR_MID;
+  h.sweep();
+  await h.step();
+  const state = h.broadcasts.at(-1);
+  assert.deepStrictEqual([state.type, state.asking.kind], ['state', 'permission']);
+  h.entry.composerLines = COMPOSER.EMPTY_COMPOSER;   // the dialog is answered, still waiting
+  h.entry.outputSeq = 1;
+  h.sweep();
+  await h.step();
+  assert.deepStrictEqual(h.broadcasts.at(-1), { type: 'asking', asking: DECISION });
+  // While the dialog was up, the decision's own changes are not news on top of it.
+  h.entry.composerLines = DIALOGS.PERMISSION_CURSOR_MID;
+  h.entry.outputSeq = 2;
+  h.sweep();
+  await h.step();
+  const n = h.broadcasts.length;
+  h.setModAsking(ID, null);
+  assert.strictEqual(h.broadcasts.length, n, 'the dialog is still what shows');
 });
 
 test('a dialog still being drawn is read once it is finished, and announced once', async () => {

@@ -3482,7 +3482,7 @@ function setWaiting(e, id, waiting, via, extra = {}) {
   }
   if (e.asking) log(`[asking] ${id} answered (${via})`);
   e.asking = null;
-  const stateMsg = JSON.stringify({ type: 'state', waiting: false, asking: null });
+  const stateMsg = JSON.stringify({ type: 'state', waiting: false, asking: shownAsking(e) });
   e.clients.forEach((c) => c.send(stateMsg));
 }
 
@@ -3579,6 +3579,31 @@ function armAskingCheck(e, id) {
 // resize rewraps the dialog and moves it, and the same question at a new width is not news.
 const askingKey = (a) => (a ? `${a.kind}\n${a.text}` : '');
 
+// What the browser shows. A session can also be asking somewhere other than its screen — a
+// mod marks that with setModAsking (the display-tab mod, for an unanswered decision), and it
+// shows whether or not the agent is idle: an agent inside await_decision reads as working.
+// A dialog on screen wins, because it is what blocks the agent right now. `e.asking` itself
+// stays the screen's alone; the Inbox and every delivery hold read it, never this.
+function shownAsking(e) {
+  return (e.waitingForInput && e.asking) || e.modAsking || null;
+}
+
+function setModAsking(id, asking) {
+  const e = shells.get(id);
+  if (!e || e.killed) return;
+  const next = asking
+    ? { kind: String(asking.kind || 'question'), text: String(asking.text || ''), fp: String(asking.fp || '') }
+    : null;
+  if (askingKey(next) === askingKey(e.modAsking) && (next ? next.fp : '') === (e.modAsking ? e.modAsking.fp : '')) return;
+  const shownBefore = askingKey(shownAsking(e));
+  log(next ? `[asking] ${id} ${next.kind}: ${next.text || '(no prompt)'}` : `[asking] ${id} ${e.modAsking.kind} answered`);
+  e.modAsking = next;
+  const shown = shownAsking(e);
+  if (askingKey(shown) === shownBefore) return;
+  const msg = JSON.stringify({ type: 'asking', asking: shown });
+  e.clients.forEach((c) => c.send(msg));
+}
+
 // First call after a waiting edge: announce {type:'state', waiting:true, asking}. After
 // that, while the session stays waiting, send {type:'asking'} only when the question
 // changed — a new dialog over an idle composer, the next tab of a multi-question
@@ -3603,17 +3628,20 @@ function checkAsking(e, id) {
   if (asking && !asking.text && e.waitingAnnounced && e.asking && e.asking.text) return;
   const before = askingKey(e.asking);
   const after = askingKey(asking);
+  const shownBefore = askingKey(shownAsking(e));
   e.asking = asking;
   if (!e.waitingAnnounced) {
     e.waitingAnnounced = true;
     if (asking) log(`[asking] ${id} ${asking.kind}: ${asking.text || '(unreadable dialog)'}`);
-    const stateMsg = JSON.stringify({ type: 'state', waiting: true, asking });
+    const stateMsg = JSON.stringify({ type: 'state', waiting: true, asking: shownAsking(e) });
     e.clients.forEach((c) => c.send(stateMsg));
     return;
   }
   if (before === after) return;
   log(asking ? `[asking] ${id} ${asking.kind}: ${asking.text || '(unreadable dialog)'}` : `[asking] ${id} dialog gone, still waiting`);
-  const msg = JSON.stringify({ type: 'asking', asking });
+  const shown = shownAsking(e);
+  if (askingKey(shown) === shownBefore) return;
+  const msg = JSON.stringify({ type: 'asking', asking: shown });
   e.clients.forEach((c) => c.send(msg));
 }
 
@@ -9421,7 +9449,7 @@ function handleWsConnection(ws, req) {
   // pingPong: capability flag (#563) — clients only send {type:'ping'} probes when
   // the server advertises it, because an older server would type the raw JSON into
   // the PTY (unknown control messages fall through to the input write).
-  ws.send(JSON.stringify({ type: 'session', id, restored: entry.restored || false, cwd: entry.cwd, name: entry.name || null, agentType: entry.agentType || 'claude', configDir: entry.configDir || null, engineType: entry.engineType || 'node-pty', claudeSessionId: entry.claudeSessionId || null, worktree: entry.worktree || null, autopilot: !!entry.autopilot, autonomous: !!entry.autonomous, scrollback: hasScrollback, existingClients, waitingForInput: entry.waitingForInput || false, asking: (entry.waitingForInput && entry.asking) || null, mergeBlock: entry.mergeBlock || null, projectAgent: entry.projectAgent || null, slot: entry.slot || null, pingPong: true }));
+  ws.send(JSON.stringify({ type: 'session', id, restored: entry.restored || false, cwd: entry.cwd, name: entry.name || null, agentType: entry.agentType || 'claude', configDir: entry.configDir || null, engineType: entry.engineType || 'node-pty', claudeSessionId: entry.claudeSessionId || null, worktree: entry.worktree || null, autopilot: !!entry.autopilot, autonomous: !!entry.autonomous, scrollback: hasScrollback, existingClients, waitingForInput: entry.waitingForInput || false, asking: shownAsking(entry), mergeBlock: entry.mergeBlock || null, projectAgent: entry.projectAgent || null, slot: entry.slot || null, pingPong: true }));
 
   // Send buffered scrollback so the client can render the terminal immediately
   if (hasScrollback) {
@@ -9709,7 +9737,7 @@ function broadcastToWindow(windowId, msg) {
 // assigns unconditionally, and nothing here awaits the first call). The chat pane's
 // transcript reader was therefore dead from the day it shipped, silently falling back
 // to the inbox_say store. Adding a ctx field means editing this line, never copying it.
-initMCP({ app, security, shells, wss, broadcast, broadcastToWindow, log, MODS_DIR, closeSession, tombstoneSession, handleShellGone, spawnSession, sessionEnv, getSpawnArgs, mcpConfigArgs, getAgentConfig, resolveConfigDir, validateModel, validateEffort, wireShellOutput, watchClaudeSessionDir, unwatchClaudeSessionDir, resolveForkParentSession, transcriptPath, saveState, validateWorktree, ensureWorktree, sessionPaths, submitToShell, fetchIssueFromGitHub, deliverPromptWhenReady, startIssueSession, reloadClients, pendingOpens, deliverToWindow, noteSpawnDelivery, settings, isShuttingDown: () => shuttingDown, displayTabs, setDisplayTab, deleteDisplayTab, isDisplayTabLocked, setDisplayTabLocked, screenshots, setScreenshot, deleteScreenshot, getScreenshotPath, getDefaultEngine, getForegroundCommand, sessionLog, emitSessionOpen, getContexts: () => contexts, capabilities, claudeLogins: claudeLoginsForMods, pathInside, getSavedSession: (id) => savedState[id] || null, links, linkUrl: links.urlFor, spawnAgentSession, stripEscapeSequences, readTerminalScreen, sessionInputState, setMergeBlock, recordMergeAttempt, maybeInheritRemoteControl, requestMetaControlsConsent, registerRestartBlocker, registerSubmitKeyObserver, registerDisplayTabHooks, armSessionAutoClose, issueReviewEnabled, logRcWrite, setAutonomous }).catch(e => log('MCP init failed:', e.message));
+initMCP({ app, security, shells, wss, broadcast, broadcastToWindow, log, MODS_DIR, closeSession, tombstoneSession, handleShellGone, spawnSession, sessionEnv, getSpawnArgs, mcpConfigArgs, getAgentConfig, resolveConfigDir, validateModel, validateEffort, wireShellOutput, watchClaudeSessionDir, unwatchClaudeSessionDir, resolveForkParentSession, transcriptPath, saveState, validateWorktree, ensureWorktree, sessionPaths, submitToShell, fetchIssueFromGitHub, deliverPromptWhenReady, startIssueSession, reloadClients, pendingOpens, deliverToWindow, noteSpawnDelivery, settings, isShuttingDown: () => shuttingDown, displayTabs, setDisplayTab, deleteDisplayTab, isDisplayTabLocked, setDisplayTabLocked, screenshots, setScreenshot, deleteScreenshot, getScreenshotPath, getDefaultEngine, getForegroundCommand, sessionLog, emitSessionOpen, getContexts: () => contexts, capabilities, claudeLogins: claudeLoginsForMods, pathInside, getSavedSession: (id) => savedState[id] || null, links, linkUrl: links.urlFor, spawnAgentSession, stripEscapeSequences, readTerminalScreen, sessionInputState, setMergeBlock, recordMergeAttempt, maybeInheritRemoteControl, requestMetaControlsConsent, registerRestartBlocker, registerSubmitKeyObserver, registerDisplayTabHooks, setModAsking, armSessionAutoClose, issueReviewEnabled, logRcWrite, setAutonomous }).catch(e => log('MCP init failed:', e.message));
 
 // Watch themes directory for changes and broadcast to clients
 let themeWatchDebounce = null;

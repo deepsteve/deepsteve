@@ -560,6 +560,14 @@ function registerRoutes(app, context) {
 }
 ```
 
+### `exports.instructions` (optional)
+
+A string telling agents when to reach for this mod's tools. `mcp-server.js` joins the
+`instructions` of every started backend into the deepsteve MCP server's instructions, which
+Claude Code puts in each agent's system prompt. That costs tokens on every turn of every session,
+so keep it to a sentence or two. A mod that is off contributes nothing. The display-tab mod uses
+it to send questions to decision tabs.
+
 ### Context Object
 
 Both `init` and `registerRoutes` receive a context object:
@@ -1887,6 +1895,12 @@ routes), and `decision-bar.js` (the in-page bar).
     picks the user made in the page survive. Only `update-display-tab` reloads it.
   - **The pane's ✕ is a tab's ✕**: the same `DELETE /api/display-tab/:id`, so it goes on the
     close stack and reopens as a tab with no buttons.
+- **The owner is asking while a decision is open.** `syncOwnerAsking()` runs with every
+  `decision-tabs` broadcast and as a browser connects, and calls the context's
+  `setModAsking(owner, { kind: 'decision', text: prompt || name, fp })` for each session's newest
+  open decision (null once none is left). Its tab gets the `?` and the "is asking" notification
+  even while the agent sits inside `await_decision`, which reads as working. See
+  [Asking](sessions.md#asking).
 - **Owner.** `create_display_tab`'s `session_id` is recorded as the owner, and a decision is
   refused when it is not a live shell. `update_display_tab` with a `decision` replaces the buttons
   and re-arms the tab (`status: 'open'`) — the follow-up path; it needs `session_id` only to turn
