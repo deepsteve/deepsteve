@@ -7,7 +7,7 @@
 // `enabledMods` setting, and a backend runs when:
 //
 //   - its mod has no row in the Mods modal (no mod.json with a version), so nothing could ever
-//     switch it off. helper-lib is one: a tools.js other mods' pages call;
+//     switch it off, such as a tools.js that only serves other mods' pages;
 //   - `enabledMods` is null: no browser has reported its list since the upgrade, so the daemon
 //     cannot know which mods are off and runs them all, as it always did;
 //   - the mod is on, or its backend alone is switched on (`modBackendsOn`);

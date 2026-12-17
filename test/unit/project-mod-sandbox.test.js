@@ -51,7 +51,7 @@ test('allow-pointer-lock is still there, or a walkable project mod loses its cam
     sandboxFlags().has('allow-pointer-lock'),
     'without it requestPointerLock() is refused with no visible error, '
     + 'document.pointerLockElement stays null, and a first-person page can only look around '
-    + 'while a mouse button is held. The Mausoleum and the Lantern Field in fncore both '
-    + 'depend on it.',
+    + 'while a mouse button is held. A first-person project mod '
+    + 'depends on it.',
   );
 });

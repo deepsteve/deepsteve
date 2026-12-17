@@ -48,8 +48,8 @@ gets one start attempt per boot, so an `init()` that threw is not run a second t
 The rules are in `mod-backends.js`. A backend runs when any of these is true:
 
 - **Its mod has no row in the Mods modal.** That means no `mod.json`, or one without a
-  `version`, so nothing could switch it off. `helper-lib` is one: a `tools.js` that other
-  mods' pages call.
+  `version`, so nothing could switch it off, such as a `tools.js` that only serves other
+  mods' pages.
 - **`enabledMods` is `null`.** No browser has reported its list since the upgrade, so the
   daemon cannot know which mods are off and runs them all, as it always did. The first browser
   to load fills the list in from its `localStorage`, and the list takes effect at the next

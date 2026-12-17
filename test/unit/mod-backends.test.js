@@ -104,7 +104,7 @@ test('adoptDefaultMods does nothing before a browser reports, and counts everyth
 });
 
 test('sanitizeModIds takes a list of mod ids, deduped, and rejects anything else', () => {
-  assert.deepStrictEqual(sanitizeModIds(['inbox', 'app_store_search', 'inbox']), ['inbox', 'app_store_search']);
+  assert.deepStrictEqual(sanitizeModIds(['inbox', 'some_mod', 'inbox']), ['inbox', 'some_mod']);
   assert.deepStrictEqual(sanitizeModIds([]), []);
   for (const bad of [null, 'inbox', [1], ['../etc'], ['a b'], ['.hidden'], [''], ['x'.repeat(129)]]) {
     assert.strictEqual(sanitizeModIds(bad), undefined, JSON.stringify(bad));

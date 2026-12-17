@@ -117,8 +117,8 @@ test('registration refuses a bad kind, mode, cron or rule', () => {
   assert.throws(() => caps.registerComponent(readComponent({ requires: { 'App Store': true } })), /not a capability name/);
   assert.throws(() => caps.registerComponent(readComponent({ settings: { k: { type: 'string', default: 3 } } })), /default is not a string/);
   assert.throws(() => caps.registerDetector({ id: 'x', detect: 1 }), /detect must be a function/);
-  assert.throws(() => caps.registerComponent(readComponent({ id: 'Product Report' })), /lowercase letters/);
-  assert.strictEqual(caps.registerComponent(readComponent({ id: 'product_report' })), 'product_report', 'a mod directory name with an underscore is a usable id');
+  assert.throws(() => caps.registerComponent(readComponent({ id: 'My Report' })), /lowercase letters/);
+  assert.strictEqual(caps.registerComponent(readComponent({ id: 'my_report' })), 'my_report', 'a mod directory name with an underscore is a usable id');
 });
 
 test('resolveSettings fills defaults and reports unknown and mistyped values', () => {
