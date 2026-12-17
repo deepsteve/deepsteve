@@ -3,10 +3,10 @@
 // A version bump is the one edit in this repo that has to touch two files. `npm version`
 // writes both; hand-editing `package.json` writes one, and nothing at the point of the
 // mistake complains — `npm install` and `npm ci` both tolerate the mismatch, and the
-// daemon runs fine. The failure surfaces two steps later: `release.sh` hard-fails on the
-// drift, and `check-installer.yml` runs `release.sh` on every push to main, so the bump
-// commit lands red. That has now happened more than once, always the same way, because
-// the only guard lived in a script nobody runs before pushing.
+// daemon runs fine. The failure used to surface two steps later: `release.sh` hard-fails
+// on the drift, and a CI job ran `release.sh` on every push to main, so the bump commit
+// landed red. That happened more than once, always the same way, because the only guard
+// lived in a script nobody runs before pushing.
 //
 // So the check moves to where a bump is actually made: `npm run test:unit` is the fast,
 // no-daemon, no-shell suite, and this fails there in milliseconds with the exact fix

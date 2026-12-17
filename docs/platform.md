@@ -42,7 +42,7 @@ The daemon runs whatever node the service definition records (`ds_node_path`). T
 
 **`engines` admits only lines that have every listed fix**: `^22.23.4 || ^24.22.1 || >=26.12.1`, the patched releases of CVE-2026-111497. 18 and 20 were dropped as end-of-life. Against a Node outside the range, `npm install -g` prints an `EBADENGINE` warning and installs anyway. It refuses only under the user's own `engine-strict`. That nudge is the point; the runtime check is the enforcement. When a new advisory is added to `node-advisories.js`, raise this range to its patched releases too.
 
-**The `npm-package.yml` matrix tests exactly those lines: 22, 24 and 26**, on ubuntu (node-gyp build) and macOS (N-API prebuild). setup-node resolves a bare major to that line's newest release. The docker suites' `node:22-bookworm` is a floating tag for the same reason.
+**The `npm-package.yml` matrix tests exactly those lines: 22, 24 and 26**, on ubuntu (node-gyp build). setup-node resolves a bare major to that line's newest release. The docker suites' `node:22-bookworm` is a floating tag for the same reason.
 
 ## Logs
 

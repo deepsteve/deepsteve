@@ -17,8 +17,8 @@ fi
 # Fail if package-lock.json has drifted from package.json. Bumping package.json by hand
 # leaves the lock behind; `npm version` writes both. npm ci tolerates the mismatch, so
 # nothing else catches it — but the stale lock then lands as noise in an unrelated PR the
-# next time anyone runs npm install. check-installer.yml runs this script on every push
-# to main, so this guard is the CI check too.
+# next time anyone runs npm install. test/unit/version-lock-sync.test.js catches it first;
+# this guard is the last line of defense for a release cut without running the tests.
 LOCK_VERSION=$(node -p "require('./package-lock.json').version")
 LOCK_ROOT_VERSION=$(node -p "require('./package-lock.json').packages[''].version")
 if [ "$LOCK_VERSION" != "$PKG_VERSION" ] || [ "$LOCK_ROOT_VERSION" != "$PKG_VERSION" ]; then
@@ -31,8 +31,8 @@ echo "Version: $PKG_VERSION (latest tag: ${LATEST_TAG:-none}, lock in sync)"
 
 # Warn if the deepsteve.com demo lags the released tag (#584). The site serves the
 # tag it vendored at /demo/VERSION; a healthy demo equals LATEST_TAG at this point
-# (this script runs pre-tag). Warn-only and network-tolerant: check-installer.yml
-# runs this script in CI on every push, so it must never fail or hang here.
+# (this script runs pre-tag). Warn-only and network-tolerant: `npm run test:install`
+# runs this script too, so it must never fail or hang here.
 DEMO_TAG=$(curl -fsSL --max-time 5 https://deepsteve.com/demo/VERSION 2>/dev/null || true)
 if [ -n "$DEMO_TAG" ] && [ -n "$LATEST_TAG" ] && [ "$DEMO_TAG" != "$LATEST_TAG" ]; then
   echo "WARNING: deepsteve.com demo is vendored at $DEMO_TAG but the latest release is $LATEST_TAG." >&2
@@ -45,9 +45,8 @@ fi
 # the PREVIOUS release reached the registry, asked here because this is the one moment in
 # the process where someone is already thinking about releases.
 #
-# Warn-only and bounded for the same reason as the demo check above: check-installer.yml
-# runs this script on every push to main, and a registry outage must not turn CI red or
-# hang it. `npm view` needs no auth.
+# Warn-only and bounded for the same reason as the demo check above: a registry outage
+# must not fail or hang this script. `npm view` needs no auth.
 NPM_VERSION=$(npm view deepsteve version --fetch-timeout=5000 --fetch-retries=0 2>/dev/null || true)
 if [ -n "$NPM_VERSION" ] && [ -n "$LATEST_TAG" ] && [ "v$NPM_VERSION" != "$LATEST_TAG" ]; then
   echo "WARNING: npm serves deepsteve@$NPM_VERSION but the latest release is $LATEST_TAG." >&2
@@ -72,7 +71,7 @@ OUT="install.sh"
 # They used to be __PLACEHOLDER__ tokens inside the quoted preamble below, substituted
 # afterwards with `sed -i ''` — BSD-only syntax that made this generator refuse to run
 # on Linux (GNU sed reads the '' as the script and the real script as a filename). That
-# is why check-installer.yml is pinned to macos-latest, and why `npm run test:install`,
+# is why its CI check was once pinned to macOS, and why `npm run test:install`,
 # which starts with `bash release.sh`, could not be run by a Linux contributor at all.
 # Emitting them directly deletes the sed calls and the placeholders together (#621).
 cat > "$OUT" << EOF

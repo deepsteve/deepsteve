@@ -181,7 +181,7 @@ test('uninstall.sh never removes the shared ~/Library/Logs directory', () => {
 
 test('release.sh contains no BSD-only sed, so it runs on Linux too', () => {
   // `sed -i ''` is BSD syntax; GNU sed reads the '' as the script and the real script
-  // as a filename. It is why check-installer.yml is pinned to macos-latest and why a
+  // as a filename. It is why the installer CI check was once pinned to macOS and why a
   // Linux contributor could not run `npm run test:install` (which starts with
   // `bash release.sh`). The five calls are gone, not ported — the constants they
   // substituted are emitted directly from an unquoted heredoc instead.

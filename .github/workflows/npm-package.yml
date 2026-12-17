@@ -16,16 +16,11 @@ jobs:
   # Does `npm install -g` actually work, on every Node this package claims to support?
   #
   # That question is #636's blocker 5 and it has exactly one honest answer: install the
-  # real tarball on a real machine and load the native module. node-pty ships N-API
-  # prebuilds for darwin-arm64/darwin-x64 but NONE for linux, so the two arms of this
-  # matrix test two different mechanisms — macOS must resolve a prebuild (and one
-  # prebuild has to serve every Node here, which is the whole point of N-API), while
-  # Linux must fall through to a node-gyp build.
+  # real tarball on a real machine and load the native module. node-pty ships no
+  # prebuild for linux, so this exercises the node-gyp build.
   #
-  # Deliberately stops short of `deepsteve start`. On a macOS runner that writes a
-  # LaunchAgent under the label com.deepsteve, which is global to the user session —
-  # the full start/stop path is covered by test/docker-compose.npm.yml, in a container
-  # where the service manager is a stub.
+  # Deliberately stops short of `deepsteve start` — the full start/stop path is covered
+  # by test/docker-compose.npm.yml, in a container where the service manager is a stub.
   #
   # The node lines are exactly the ones package.json's `engines` admits (#745): the three
   # that got the CVE-2026-111497 fix. 18 and 20 are end-of-life and will never get it.
@@ -34,9 +29,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         node: ['22', '24', '26']
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
 

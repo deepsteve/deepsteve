@@ -41,9 +41,8 @@ git diff --stat        # expect exactly package.json + package-lock.json, 2 line
 ```
 
 `test/unit/version-lock-sync.test.js` fails on drift, so `npm run test:unit` catches it
-before the push. `release.sh` hard-fails too, and `check-installer.yml` runs `release.sh` on
-every push to main — so drift that gets past the unit suite breaks CI on the bump commit
-itself. Don't work around it; fix the lock.
+before the push. `release.sh` hard-fails too, when you cut the release in step 5. Don't work
+around it; fix the lock.
 
 Commit (match repo convention, including the trailer):
 
@@ -59,7 +58,7 @@ Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
 git push origin main
 ```
 
-**Ordering is forced:** `integration-tests.yml` and `check-installer.yml` trigger on
+**Ordering is forced:** `integration-tests.yml` and `npm-package.yml` trigger on
 *push to main only* — they have no `workflow_dispatch`. So the bump commit must land
 before the tests can run. Only the public-install suite can be dispatched by hand:
 
@@ -73,18 +72,17 @@ don't panic.
 
 ## 4. Wait for green — and read the logs, don't trust the checkmark
 
-All four must pass on the bump commit's SHA:
+All three must pass on the bump commit's SHA:
 
 | Workflow | Trigger |
 |---|---|
-| Check installer | push (runs `./release.sh`, diffs embedded `package.json` vs source) |
 | Integration Tests | push (Docker, `npm ci` + node test runner) |
-| npm package | push (`npm pack` + `npm install -g` on Node 18/20/22 × linux/macOS) |
+| npm package | push (`npm pack` + `npm install -g` on Node 22/24/26, linux) |
 | Public Install Integration Tests | manual dispatch |
 
 ```bash
 SHA=$(git rev-parse HEAD)
-gh run list --limit 4 --json databaseId,name,status,conclusion,headSha,event
+gh run list --limit 3 --json databaseId,name,status,conclusion,headSha,event
 gh run view <id> --log | grep -oE "# (pass|fail) [0-9]+" | sort | uniq -c
 ```
 
@@ -199,7 +197,7 @@ git diff --exit-code package.json    # must print nothing
 
 Restore with `git checkout`, **not** `npm pkg set private=true` — `npm pkg set` appends the key at
 the end of the object rather than putting it back where it was, so the guard returns but the file
-is reformatted and the next `check-installer.yml` diff is noise.
+is reformatted and the reformat lands as noise in the next commit.
 
 Verify, then report the URL:
 
