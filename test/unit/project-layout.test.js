@@ -110,7 +110,7 @@ async function setup({ ctx = FNCORE, tabs = [], answers = {}, stored = null, ove
 
   const state = {
     ctx, tabs, answers, overviewOn, overviewLayout: 'tall', overviewEnabled,
-    fetches: [], opened: [], strip: [], overview: [], before: 0, layoutChanges: 0, shown: 0,
+    fetches: [], opened: [], strip: [], overview: [], before: 0, layoutChanges: 0, shown: 0, menus: [],
   };
   globalThis.fetch = async (url) => {
     state.fetches.push(url);
@@ -138,6 +138,8 @@ async function setup({ ctx = FNCORE, tabs = [], answers = {}, stored = null, ove
     setStripActive: (on) => state.strip.push(on),
     beforeShow: () => state.before++,
     onLayoutChanged: () => state.layoutChanges++,
+    iconMenu: (id, x, y) => state.menus.push(['icon', id, x, y]),
+    desktopMenu: (x, y) => state.menus.push(['desktop', x, y]),
   });
   const pane = () => terminals.children.find(c => c.id === 'project-desktop');
   const icons = () => (pane().children[0] ? pane().children[0].children : []);
@@ -350,4 +352,48 @@ test('project-layout.js never imports the views modules or overview-mode.js', ()
   for (const m of ['context-views', 'project-views', 'overview-mode']) {
     assert.ok(!new RegExp(`from '\\./${m}\\.js'`).test(src), m);
   }
+});
+
+// ------------------------------------------------------------------------ right-click
+
+test('right-click: an icon opens its tab\'s menu, the empty desktop the New menu', async () => {
+  const { mod, state, pane, icons } = await setup({ tabs: TABS });
+  mod.setLayout('desktop');
+  let stopped = 0, prevented = 0;
+  const rightClick = (target) => pane().listeners.contextmenu({
+    target, clientX: 40, clientY: 50,
+    preventDefault: () => prevented++, stopPropagation: () => stopped++,
+  });
+  // A press on the icon's label: closest() walks up to the icon.
+  const t1 = icons()[1];
+  rightClick({ closest: (sel) => (sel === '.desktop-icon' ? t1 : null) });
+  rightClick({ closest: () => null });
+  assert.deepStrictEqual(state.menus, [['icon', 't1', 40, 50], ['desktop', 40, 50]]);
+  assert.strictEqual(prevented, 2, "never the browser's own menu");
+  assert.strictEqual(stopped, 2, "tab-manager's document listener would close the menu as it bubbled on");
+  assert.deepStrictEqual(state.opened, [], 'a right-click opens nothing');
+});
+
+// ------------------------------------------------------------------------ ⌘O
+
+test('⌘O cycles tabs → overview → desktop → tabs, going by what is on screen', async () => {
+  const { mod, state } = await setup({ tabs: TABS });
+  assert.strictEqual(mod.cycleKey(false), false, "tabs → overview is overview's own toggle");
+
+  assert.strictEqual(mod.cycleKey(true), true, 'overview → desktop');
+  assert.ok(mod.isUp());
+  assert.strictEqual(mod.layoutOf(FNCORE), 'desktop');
+  assert.deepStrictEqual(state.overview.at(-1), [false], 'the grid goes first');
+
+  assert.strictEqual(mod.cycleKey(false), true, 'desktop → tabs');
+  assert.ok(!mod.isUp());
+  assert.strictEqual(mod.layoutOf(FNCORE), 'tabs');
+  assert.strictEqual(state.shown, 1, 'with your tab shown');
+
+  mod.setLayout('desktop');
+  mod.dismiss();   // an icon was opened: a tab is on screen
+  assert.strictEqual(mod.cycleKey(false), false, 'so the next step is overview, not tabs');
+
+  state.ctx = null;   // All, Decision mode: no desktop in the cycle
+  assert.strictEqual(mod.cycleKey(true), false);
 });

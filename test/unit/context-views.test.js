@@ -1687,7 +1687,7 @@ test('every project row has a ⊞ left of its count, lit while its layout is not
   assert.deepStrictEqual(alpha.children.map(c => c.className),
     ['context-row-icon', 'context-row-label', 'context-row-layout', 'context-row-new', 'context-row-count'],
     'after the label, before the new-tab ring and the count');
-  assert.strictEqual(a.title, 'Show the desktop');
+  assert.strictEqual(a.title, 'Desktop Layout');
   assert.ok(!a.classList.contains('on'), 'Tabs is the default, so unlit');
   assert.ok(layoutButtonOf(beta).classList.contains('on'), 'a desktop project is lit');
 });
@@ -1723,13 +1723,9 @@ test('a click on ⊞ while its desktop shows is a plain pick: back to the regula
 
   press();
   assert.deepStrictEqual(log, [['pick', 'ctxb', 'desktop']], 'on');
-  mod.paintLayoutButtons();
-  assert.strictEqual(btn().title, 'Back to the tabs', 'the hover text says which way a press goes');
   press();
   assert.deepStrictEqual(log.at(-1), ['picked', 'ctxb'], 'off, exactly as a press on the row');
   assert.strictEqual(mod.getActiveContextId(), 'ctxb');
-  mod.paintLayoutButtons();
-  assert.strictEqual(btn().title, 'Show the desktop');
   press();
   assert.deepStrictEqual(log.at(-1), ['pick', 'ctxb', 'desktop'], 'and on again');
 });

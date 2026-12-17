@@ -177,8 +177,8 @@ four `--ds-context-*` tokens ([docs/themes.md](themes.md)); `0s` opts a theme ou
 Every project row in the rail has a **⊞** (`.context-row-layout`) left of its tab count; the
 collapsed rail hides it, and "All" has none. A click toggles the project's **Desktop**: it picks
 the project and lays it out as one, and a click while the desktop shows is a plain pick of the
-project, the row's own way back to the regular view (below). The hover text says which way a press
-goes. A right-click opens a menu of every layout: **Tabs** (the default:
+project, the row's own way back to the regular view (below). Its hover text is "Desktop Layout".
+A right-click opens a menu of every layout: **Tabs** (the default:
 one terminal at a time), **Overview — tall** and **Overview — tiled** (overview mode's grid,
 offered only while overview is enabled in Settings), and **Desktop**. The current one is ticked,
 and the ⊞ is lit (`.on`) while it is anything but Tabs. Either way the project is picked first,
@@ -190,6 +190,16 @@ because overview only ever switches the place on screen.
   Label, else Claude Code's title, else the first prompt — and an agent with none yet, or any
   other kind of tab, shows its tab name. The glyph says the kind; the tab you were on is ringed;
   a tab waiting for you carries overview's green dot. Clicking an icon opens its tab.
+- **Right-click on the desktop.** An icon opens its tab's own right-click menu — the strip's,
+  built from the same per-tab callbacks (`TabManager.showTabMenu`), so Rename, Close, Fork and the
+  rest never drift between the two. The empty desktop opens the tab bar's empty-space menu with
+  **New agent** and **New terminal** on top (`TabManager.showBarMenu`); both open in the project,
+  as the + does. The pane stops the event, or tab-manager's document `contextmenu` listener would
+  close the menu as it bubbled on.
+- **⌘O cycles tabs → overview → desktop → tabs** in a project. Overview's key handler asks
+  `cycleKey(overviewShown)` first; it goes by what is on screen, so a desktop project showing one
+  of its tabs steps to overview next. A false answer is the plain overview toggle, which is the
+  tabs → overview step, and the whole of ⌘O in "All" and Decision mode, where there is no desktop.
 - **Up and down work like a view's cards grid**, with the ⊞ as the only way in and out: nothing
   for the desktop is drawn in the tab strip. While it is up no tab reads as active and the terminal is
   blurred. `switchTo()` takes it down (an icon opened, a tab pressed), and so does leaving the
@@ -208,7 +218,7 @@ because overview only ever switches the place on screen.
   own key (⌘O) calls `onToggled`, which takes a desktop project off Desktop.
 - `project-layout.js` imports neither views module nor `overview-mode.js`; app.js injects them.
   Tests: `test/unit/project-layout.test.js`, the ⊞ cases at the end of `context-views.test.js`,
-  and the `setOn` cases in `overview-mode.test.js`.
+  and the `setOn` and ⌘O cases in `overview-mode.test.js`.
 
 ## Client-side storage
 

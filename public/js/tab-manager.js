@@ -323,15 +323,35 @@ function appendViewsItem(menu, sessionId) {
   menu.appendChild(viewsEl);
 }
 
-// The menu for the tab bar's empty space (#715).
-function showBarContextMenu(x, y) {
+// The menu for the tab bar's empty space (#715). `items` ({ label, onClick }) go above Reopen:
+// the project desktop's empty space (project-layout.js) is this menu with "New …" on top.
+function showBarContextMenu(x, y, items = []) {
   hideContextMenu();
   const menu = document.createElement('div');
   menu.className = 'context-menu';
   menu.id = 'tab-context-menu';
+  for (const item of items) {
+    const el = document.createElement('div');
+    el.className = 'context-menu-item';
+    el.textContent = item.label;
+    el.onclick = () => {
+      hideContextMenu();
+      item.onClick();
+    };
+    menu.appendChild(el);
+  }
+  if (items.length) {
+    const sep = document.createElement('div');
+    sep.className = 'context-menu-separator';
+    menu.appendChild(sep);
+  }
   appendReopenItem(menu);
   placeMenu(menu, x, y);
 }
+
+// Each tab's menu callbacks, keyed by its element, so its menu can be opened from somewhere
+// other than the tab itself (a desktop icon) and is gone with the tab.
+const tabMenuCallbacks = new WeakMap();
 
 // Also the document's click listener, so it takes no parameters: the first would be the event.
 function hideContextMenu() {
@@ -624,6 +644,22 @@ const TAB_INNER_HTML = `
 
 export const TabManager = {
   /**
+   * Open a tab's right-click menu at (x, y) without a right-click on the tab — the project
+   * desktop's icons. The same menu, built from the same callbacks. False if there is no such tab.
+   */
+  showTabMenu(sessionId, x, y) {
+    const callbacks = tabMenuCallbacks.get(document.getElementById('tab-' + sessionId));
+    if (!callbacks) return false;
+    showContextMenu(x, y, sessionId, callbacks);
+    return true;
+  },
+
+  /** The tab bar's empty-space menu at (x, y), with `items` ({ label, onClick }) on top. */
+  showBarMenu(x, y, items) {
+    showBarContextMenu(x, y, items);
+  },
+
+  /**
    * Create a tab element for a session
    */
   createTab(sessionId, name, callbacks) {
@@ -642,6 +678,7 @@ export const TabManager = {
    * Used by both createTab() and addTab() (placeholder upgrade path).
    */
   _wireTabEvents(tab, sessionId, callbacks) {
+    tabMenuCallbacks.set(tab, callbacks);
     tab.querySelector('.close').addEventListener('click', (e) => {
       e.stopPropagation();
       callbacks.onClose?.(sessionId);

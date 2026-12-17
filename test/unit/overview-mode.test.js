@@ -471,3 +471,34 @@ test('isOnFor(null) asks about All', async () => {
   assert.strictEqual(mod.isOnFor(null), true);
   assert.strictEqual(mod.isEnabled(), true);
 });
+
+test('⌘O asks the layout cycle first, and toggles only when it declines', async () => {
+  let onKey = null;
+  const realAdd = document.addEventListener;
+  document.addEventListener = (ev, fn) => { if (ev === 'keydown') onKey = fn; };
+  const asked = [];
+  let take = false;
+  let setupResult;
+  try {
+    setupResult = await setup({ extraCb: { cycleKey: (shown) => { asked.push(shown); return take; } } });
+  } finally {
+    document.addEventListener = realAdd;
+  }
+  const { mod, addTab, switchContext } = setupResult;
+  addTab('ctxa', 'a1', 200, 50);
+  addTab('ctxa', 'a2', 200, 50);
+  switchContext('ctxa');
+  const press = () => onKey({
+    key: 'o', code: 'KeyO', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false,
+    preventDefault() {}, stopPropagation() {},
+  });
+
+  press();
+  assert.deepStrictEqual(asked, [false], 'told the grid is not up');
+  assert.strictEqual(mod.isOverviewActive(), true, 'declined: the plain toggle, tabs → overview');
+
+  take = true;
+  press();
+  assert.deepStrictEqual(asked, [false, true], 'told the grid is up');
+  assert.strictEqual(mod.isOverviewActive(), true, 'taken: the toggle is skipped (the desktop step turns the grid off itself)');
+});

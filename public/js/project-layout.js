@@ -120,6 +120,20 @@ export function setLayout(layout) {
 }
 
 /**
+ * ⌘O, which cycles what the active project shows: tabs → overview → desktop → tabs. Going by
+ * what is on screen, so a desktop project showing one of its tabs (an icon was opened) goes to
+ * overview next. Overview's own key handler asks this first; false hands it the plain toggle,
+ * which is the tabs → overview step, and the whole cycle wherever there is no desktop (All,
+ * Decision mode).
+ */
+export function cycleKey(overviewShown) {
+  if (!ctxNow()) return false;
+  if (up) { setLayout('tabs'); return true; }
+  if (overviewShown) { setLayout('desktop'); return true; }
+  return false;
+}
+
+/**
  * Overview mode was switched on from its own key: the project is laid out as a grid now, so it
  * is no longer a desktop.
  */
@@ -214,6 +228,15 @@ function ensurePane() {
   paneEl.id = 'project-desktop';
   paneEl.className = 'hidden';
   paneEl.setAttribute('role', 'region');
+  // Right-click: an icon gets its tab's own menu, the empty desktop the "New …" menu. Stopped
+  // here, or tab-manager's document listener would close the menu as the event bubbles on.
+  paneEl.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const iconEl = e.target.closest?.('.desktop-icon');
+    if (iconEl) cb.iconMenu?.(iconEl.dataset.id, e.clientX, e.clientY);
+    else cb.desktopMenu?.(e.clientX, e.clientY);
+  });
   host.appendChild(paneEl);
   paneSig = null;
   return paneEl;

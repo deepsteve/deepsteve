@@ -756,6 +756,8 @@ function makeLayoutButton(ctx) {
   btn.type = 'button';
   btn.className = 'context-row-layout';
   btn.textContent = '⊞';
+  btn.title = 'Desktop Layout';
+  btn.setAttribute('aria-label', `${ctx.name} desktop layout`);
   paintLayoutButton(btn, ctx);
   layoutButtons.set(ctx.id, btn);
   // Not a press on the row: no select on release, and no drag.
@@ -781,18 +783,12 @@ function pickLayout(ctx, layout) {
   cb.pickLayout?.(ctx, layout);
 }
 
-/** Lit for a layout other than Tabs; the hover text says what a click does now. */
+/** Lit for a layout other than Tabs. */
 function paintLayoutButton(btn, ctx) {
   btn.classList.toggle('on', (cb.layoutOf?.(ctx) || 'tabs') !== 'tabs');
-  const showing = !!cb.desktopShowing?.(ctx);
-  btn.title = showing ? 'Back to the tabs' : 'Show the desktop';
-  btn.setAttribute('aria-label', showing ? `Back to ${ctx.name}'s tabs` : `Show ${ctx.name}'s desktop`);
 }
 
-/**
- * Re-derive every ⊞ — a layout was picked, overview was switched by its key, or the desktop went
- * up or down.
- */
+/** Re-derive which ⊞ buttons are lit — a layout was picked, or overview was switched by its key. */
 export function paintLayoutButtons() {
   for (const [id, btn] of layoutButtons) {
     const ctx = contexts.find(c => c.id === id);

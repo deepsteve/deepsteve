@@ -5946,8 +5946,13 @@ async function init() {
     showActiveTab: () => { if (activeId && getVisibleTabIds().includes(activeId)) switchTo(activeId); },
     setStripActive,
     beforeShow: () => { ViewCards.dismiss(); ViewTasks.dismiss(); },
-    // The ⊞'s hover text says which way a press goes, so it follows the desktop up and down.
-    onUpChanged: () => { renderViewRows(); paintLayoutButtons(); },
+    onUpChanged: () => renderViewRows(),
+    // Right-click on the desktop: an icon gets its tab's own menu, the empty space "New …".
+    iconMenu: (id, x, y) => TabManager.showTabMenu(id, x, y),
+    desktopMenu: (x, y) => TabManager.showBarMenu(x, y, [
+      { label: 'New agent', onClick: () => quickNewSession() },
+      { label: 'New terminal', onClick: () => quickNewSession({ agentType: 'terminal' }) },
+    ]),
     onLayoutChanged: () => paintLayoutButtons(),
   });
   // View rows: the footer under the monitor and the header on top of the terminal, for a tab in
@@ -6233,6 +6238,8 @@ async function init() {
 
   // Initialize Overview Mode (Cmd+O by default)
   initOverviewMode({
+    // ⌘O's desktop step: in a project it cycles tabs → overview → desktop.
+    cycleKey: (overviewShown) => ProjectLayout.cycleKey(overviewShown),
     getOrderedTabIds: getVisibleTabIds,
     getActiveTabId: () => activeId,
     getSession: (id) => sessions.get(id),

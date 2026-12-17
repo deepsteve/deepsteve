@@ -57,7 +57,7 @@ let observer = null;
 const matchesShortcut = register({
   id: 'overview-mode',
   group: 'Views',
-  description: 'Toggle overview mode (all terminals at once)',
+  description: 'Cycle layouts: tabs, overview, desktop',
   getShortcut: () => shortcut,
   isEnabled: () => enabled,
 });
@@ -373,6 +373,9 @@ function onKeyDown(e) {
 
   e.preventDefault();
   e.stopPropagation();
+  // In a project the key cycles tabs → overview → desktop (project-layout.js's cycleKey);
+  // false is the tabs → overview step, and everywhere without a desktop the whole cycle.
+  if (callbacks.cycleKey?.(!!shownContext)) return;
   toggle();
 }
 
