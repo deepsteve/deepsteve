@@ -175,8 +175,10 @@ four `--ds-context-*` tokens ([docs/themes.md](themes.md)); `0s` opts a theme ou
 ## Project layouts (`public/js/project-layout.js`)
 
 Every project row in the rail has a **⊞** (`.context-row-layout`) left of its tab count; the
-collapsed rail hides it, and "All" has none. A click opens the project's **Desktop**: it picks the
-project and lays it out as one. A right-click opens a menu of every layout: **Tabs** (the default:
+collapsed rail hides it, and "All" has none. A click toggles the project's **Desktop**: it picks
+the project and lays it out as one, and a click while the desktop shows is a plain pick of the
+project, the row's own way back to the regular view (below). The hover text says which way a press
+goes. A right-click opens a menu of every layout: **Tabs** (the default:
 one terminal at a time), **Overview — tall** and **Overview — tiled** (overview mode's grid,
 offered only while overview is enabled in Settings), and **Desktop**. The current one is ticked,
 and the ⊞ is lit (`.on`) while it is anything but Tabs. Either way the project is picked first,
@@ -188,8 +190,8 @@ because overview only ever switches the place on screen.
   Label, else Claude Code's title, else the first prompt — and an agent with none yet, or any
   other kind of tab, shows its tab name. The glyph says the kind; the tab you were on is ringed;
   a tab waiting for you carries overview's green dot. Clicking an icon opens its tab.
-- **Up and down work like a view's cards grid**, with the ⊞ as the only way in: nothing for the
-  desktop is drawn in the tab strip. While it is up no tab reads as active and the terminal is
+- **Up and down work like a view's cards grid**, with the ⊞ as the only way in and out: nothing
+  for the desktop is drawn in the tab strip. While it is up no tab reads as active and the terminal is
   blurred. `switchTo()` takes it down (an icon opened, a tab pressed), and so does leaving the
   project. It comes up when Desktop is picked (the ⊞, again to come back to it) and after a
   reload's restore. **Picking the project** — its row, ⌘↑/↓ — is the way back to the regular view:

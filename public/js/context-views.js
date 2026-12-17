@@ -744,27 +744,27 @@ function makeRow(id, name, active, ctx) {
 const layoutButtons = new Map();
 
 /**
- * The ⊞ on a project's row, left of its tab count. A click opens the project's desktop: it picks
- * the project and lays it out as Desktop. A right-click opens the menu of every layout (Tabs, the
- * two overview grids, Desktop), which is the way back to Tabs. The layouts are
- * project-layout.js's, injected as cb.layoutMenu / cb.pickLayout / cb.layoutOf; this module only
- * draws the button and its menu. Lit while the project has a layout other than Tabs.
+ * The ⊞ on a project's row, left of its tab count. A click toggles the project's desktop: with it
+ * showing, the click is a plain pick of the project — the row's own way back to the regular view;
+ * otherwise it picks the project and lays it out as Desktop. A right-click opens the menu of every
+ * layout (Tabs, the two overview grids, Desktop). The layouts are project-layout.js's, injected as
+ * cb.layoutMenu / cb.pickLayout / cb.layoutOf / cb.desktopShowing; this module only draws the
+ * button and its menu. Lit while the project has a layout other than Tabs.
  */
 function makeLayoutButton(ctx) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'context-row-layout';
   btn.textContent = '⊞';
-  btn.title = 'Show the desktop';
-  btn.setAttribute('aria-label', `Show ${ctx.name}'s desktop`);
-  btn.classList.toggle('on', (cb.layoutOf?.(ctx) || 'tabs') !== 'tabs');
+  paintLayoutButton(btn, ctx);
   layoutButtons.set(ctx.id, btn);
   // Not a press on the row: no select on release, and no drag.
   btn.addEventListener('mousedown', (e) => e.stopPropagation());
   btn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    pickLayout(ctx, 'desktop');
+    if (cb.desktopShowing?.(ctx)) selectContext(ctx.id);
+    else pickLayout(ctx, 'desktop');
   });
   // Its own menu, not the row's.
   btn.addEventListener('contextmenu', (e) => {
@@ -781,11 +781,22 @@ function pickLayout(ctx, layout) {
   cb.pickLayout?.(ctx, layout);
 }
 
-/** Re-derive which ⊞ buttons are lit — a layout was picked, or overview was switched by its key. */
+/** Lit for a layout other than Tabs; the hover text says what a click does now. */
+function paintLayoutButton(btn, ctx) {
+  btn.classList.toggle('on', (cb.layoutOf?.(ctx) || 'tabs') !== 'tabs');
+  const showing = !!cb.desktopShowing?.(ctx);
+  btn.title = showing ? 'Back to the tabs' : 'Show the desktop';
+  btn.setAttribute('aria-label', showing ? `Back to ${ctx.name}'s tabs` : `Show ${ctx.name}'s desktop`);
+}
+
+/**
+ * Re-derive every ⊞ — a layout was picked, overview was switched by its key, or the desktop went
+ * up or down.
+ */
 export function paintLayoutButtons() {
   for (const [id, btn] of layoutButtons) {
     const ctx = contexts.find(c => c.id === id);
-    btn.classList.toggle('on', !!ctx && (cb.layoutOf?.(ctx) || 'tabs') !== 'tabs');
+    if (ctx) paintLayoutButton(btn, ctx);
   }
 }
 

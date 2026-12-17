@@ -226,7 +226,10 @@ test('picking Desktop takes the grid down first, then puts the desktop up: one i
 
 test('nothing is drawn in the tab strip: the ⊞ is the way in, and back', async () => {
   const { mod, state, wrapper } = await setup({ tabs: TABS });
+  assert.strictEqual(mod.isShowingFor(FNCORE), false);
   mod.setLayout('desktop');
+  assert.strictEqual(mod.isShowingFor(FNCORE), true, "what the ⊞ reads to know a press means 'back to the tabs'");
+  assert.strictEqual(mod.isShowingFor(OTHER), false, "another project's ⊞ still opens that one's desktop");
   assert.deepStrictEqual(wrapper.children.map(c => c.id), ['views-toggle', 'view-cards-tab', 'tabs-list'], 'the strip is untouched');
 
   mod.dismiss();   // app.js's switchTo(): an icon or a tab was opened

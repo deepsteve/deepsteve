@@ -14,8 +14,8 @@
  * browser-wide preference (localStorage `deepsteve-project-desktop`, a list of project ids), like
  * the rail's other appearance keys; whether the desktop is UP is this window's, in memory.
  *
- * It works like a view's cards grid (view-cards.js), with the ⊞ as its only way in: there is no
- * button for it in the tab strip. #project-desktop sits over #terminals. While it is up no real
+ * It works like a view's cards grid (view-cards.js), with the ⊞ as its only way in, and out: a
+ * press while it shows goes back to the tabs. There is no button for it in the tab strip. #project-desktop sits over #terminals. While it is up no real
  * tab reads as active and the terminal under it has lost focus. Any tab switched to takes it down
  * (app.js calls dismiss() from switchTo), and so does leaving the project. It comes up when
  * Desktop is picked (the ⊞, again to come back to it) and once a reload has restored its tabs
@@ -55,6 +55,8 @@ let paneSig = null;
 const facts = createOneLiners({ onChange: () => render() });
 
 export const isUp = () => up;
+/** Is `ctx`'s desktop the thing on screen? */
+export const isShowingFor = (ctx) => up && !!ctx && ctx.id === upFor;
 
 const ctxNow = () => cb.getActiveContext?.() || null;
 

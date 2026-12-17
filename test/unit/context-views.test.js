@@ -1707,6 +1707,33 @@ test('a click on ⊞ opens the desktop at once: the project is picked, then laid
   assert.ok(!createdEls.slice(before).some(el => el.className.includes('context-layout-menu')), 'no menu in the way');
 });
 
+test('a click on ⊞ while its desktop shows is a plain pick: back to the regular view', async () => {
+  const log = [];
+  let showing = null;   // the project whose desktop is on screen
+  const cb = {
+    ...layoutCb(log),
+    pickLayout: (ctx, id) => { log.push(['pick', ctx.id, id]); showing = id === 'desktop' ? ctx.id : null; },
+    onContextPicked: (id) => { log.push(['picked', id]); showing = null; },
+    desktopShowing: (ctx) => showing === ctx.id,
+  };
+  const { mod, toggle, rail } = await setup({ contexts: layoutContexts(), extraCb: cb });
+  toggle.listeners.click();
+  const btn = () => layoutButtonOf(railChildren(rail, 'context-list')[0].children[2]);
+  const press = () => btn().listeners.click({ stopPropagation: () => {} });
+
+  press();
+  assert.deepStrictEqual(log, [['pick', 'ctxb', 'desktop']], 'on');
+  mod.paintLayoutButtons();
+  assert.strictEqual(btn().title, 'Back to the tabs', 'the hover text says which way a press goes');
+  press();
+  assert.deepStrictEqual(log.at(-1), ['picked', 'ctxb'], 'off, exactly as a press on the row');
+  assert.strictEqual(mod.getActiveContextId(), 'ctxb');
+  mod.paintLayoutButtons();
+  assert.strictEqual(btn().title, 'Show the desktop');
+  press();
+  assert.deepStrictEqual(log.at(-1), ['pick', 'ctxb', 'desktop'], 'and on again');
+});
+
 test('a right-click on ⊞ lists the layouts with the current one ticked, instead of the row menu', async () => {
   const log = [];
   const { mod, toggle, rail } = await setup({ contexts: layoutContexts(), extraCb: layoutCb(log) });

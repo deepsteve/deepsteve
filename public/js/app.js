@@ -5793,6 +5793,7 @@ async function init() {
     // project before pickLayout, so the layout is switched where you are.
     layoutMenu: (ctx) => ProjectLayout.menuFor(ctx),
     layoutOf: (ctx) => ProjectLayout.layoutOf(ctx),
+    desktopShowing: (ctx) => ProjectLayout.isShowingFor(ctx),
     pickLayout: (ctx, layout) => ProjectLayout.setLayout(layout),
     // A pick, never a reveal: the way back to the project's regular view, off its desktop.
     onContextPicked: () => ProjectLayout.onPicked(),
@@ -5945,7 +5946,8 @@ async function init() {
     showActiveTab: () => { if (activeId && getVisibleTabIds().includes(activeId)) switchTo(activeId); },
     setStripActive,
     beforeShow: () => { ViewCards.dismiss(); ViewTasks.dismiss(); },
-    onUpChanged: () => renderViewRows(),
+    // The ⊞'s hover text says which way a press goes, so it follows the desktop up and down.
+    onUpChanged: () => { renderViewRows(); paintLayoutButtons(); },
     onLayoutChanged: () => paintLayoutButtons(),
   });
   // View rows: the footer under the monitor and the header on top of the terminal, for a tab in
