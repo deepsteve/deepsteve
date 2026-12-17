@@ -407,3 +407,32 @@ test('the bar menu leaves tabs, buttons, handled right-clicks and the rest of th
     assert.equal(prevented, false, JSON.stringify(opts));
   }
 });
+
+// ── The same menu opened from a desktop icon (project-layout.js) ────────────
+
+test('showTabMenu opens the tab\'s own menu without the bar\'s Reopen, with overrides applied', async () => {
+  const renamed = [];
+  const { tab, TabManager } = await setup({ getAutopilot: () => false, onRename: (id) => renamed.push(['tab', id]) });
+  const realGet = document.getElementById;
+  document.getElementById = (id) => (id === 'tab-s1' ? tab : realGet(id));
+  try {
+    assert.strictEqual(TabManager.showTabMenu('nope', 5, 5), false, 'no such tab');
+    assert.strictEqual(TabManager.showTabMenu('s1', 5, 5, { onRename: (id) => renamed.push(['icon', id]) }), true);
+  } finally {
+    document.getElementById = realGet;
+  }
+  const menu = bodyChildren.at(-1);
+  const labels = menu.children.map((c) => (c.className === 'context-menu-separator' ? '---' : labelOf(c)));
+  assert.deepEqual(labels, [
+    'Rename',
+    'Send to Window',
+    '---',
+    '&nbsp;&nbsp; Autopilot',
+    '---',
+    'Fork tab',
+    'History…',
+    'Close tab',
+  ], 'a session, not the bar: no Reopen closed tab, and no separator left hanging');
+  menu.children.find((c) => labelOf(c) === 'Rename').onclick();
+  assert.deepEqual(renamed, [['icon', 's1']], 'the override, not the tab\'s own Rename');
+});
