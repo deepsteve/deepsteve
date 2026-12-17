@@ -154,15 +154,92 @@ test('decidePrompt names the tab, the choice, the note, and what happened to the
 
 // ── tools ────────────────────────────────────────────────────────────────────
 
-test('create_display_tab with decision records the owner and announces the list before the open', async () => {
+test('create_display_tab with decision and separate_tab records the owner and announces the list before the open', async () => {
+  const w = world();
+  const r = await w.tools.create_display_tab.handler({ session_id: 'owner-1', html: PAGE, name: 'Pick one', decision: { buttons: [{ label: 'Yes' }] }, separate_tab: true });
+  const out = parse(r);
+  assert.strictEqual(out.decision, true);
+  assert.strictEqual(out.shown, 'separate tab');
+  assert.match(out.message, new RegExp(`await_decision with tab_id "${out.id}"`));
+  const types = w.client.sent.map(m => m.type);
+  assert.deepStrictEqual(types, ['decision-tabs', 'open-display-tab'], 'the list must precede the open');
+  assert.deepStrictEqual(w.client.sent[0].tabs.map(t => [t.id, t.ownerSessionId, !!t.inline]), [[out.id, 'owner-1', false]]);
+  assert.deepStrictEqual(w.client.sent[0].inline, [], 'a separate tab is not drawn below the terminal');
+});
+
+// ── inline (below the owner's terminal) ─────────────────────────────────────
+
+test('a decision is inline by default: no tab opens, and the list says where to draw it', async () => {
   const w = world();
   const r = await w.tools.create_display_tab.handler({ session_id: 'owner-1', html: PAGE, name: 'Pick one', decision: { buttons: [{ label: 'Yes' }] } });
   const out = parse(r);
   assert.strictEqual(out.decision, true);
+  assert.strictEqual(out.shown, 'below your terminal');
+  assert.match(out.message, /below your terminal/);
   assert.match(out.message, new RegExp(`await_decision with tab_id "${out.id}"`));
-  const types = w.client.sent.map(m => m.type);
-  assert.deepStrictEqual(types, ['decision-tabs', 'open-display-tab'], 'the list must precede the open');
-  assert.deepStrictEqual(w.client.sent[0].tabs.map(t => [t.id, t.ownerSessionId]), [[out.id, 'owner-1']]);
+  assert.deepStrictEqual(w.client.sent.map(m => m.type), ['decision-tabs'], 'no open-display-tab for an inline decision');
+  assert.strictEqual(w.ctx.pendingOpens.length, 0, 'and nothing waits to open in a later window');
+  const msg = w.client.sent[0];
+  assert.deepStrictEqual(msg.tabs.map(t => [t.id, t.ownerSessionId, t.inline]), [[out.id, 'owner-1', true]]);
+  assert.deepStrictEqual(msg.inline.map(e => [e.id, e.ownerSessionId, e.status, e.name]), [[out.id, 'owner-1', 'open', 'Pick one']]);
+  // It is still a display tab underneath: the same page, with the bar.
+  assert.ok(w.displayTabs.has(out.id));
+  assert.match(w.hooks.get('decision').inject(PAGE, out.id), /decision-bar\.js/);
+});
+
+test('a plain display tab ignores separate_tab and opens as a tab', async () => {
+  const w = world();
+  await w.tools.create_display_tab.handler({ session_id: 'owner-1', html: PAGE, separate_tab: false });
+  assert.deepStrictEqual(w.client.sent.map(m => m.type), ['open-display-tab']);
+});
+
+test('an inline decision answered with close_on_decision:false stays in the inline list as decided, then leaves it on close', async (t) => {
+  mockTime(t);
+  const w = world();
+  const id = await createDecision(w, { buttons: [{ label: 'Yes' }], close_on_decision: false });
+  w.client.sent.length = 0;
+  assert.strictEqual(decide(w, id, { index: 0 }).statusCode, 200);
+  const after = w.client.sent.filter(m => m.type === 'decision-tabs').at(-1);
+  assert.deepStrictEqual(after.tabs, [], 'no longer waiting');
+  assert.deepStrictEqual(after.inline.map(e => [e.id, e.status]), [[id, 'decided']], 'but still drawn, so the bar can say what was sent');
+  w.client.sent.length = 0;
+  await w.tools.close_display_tab.handler({ tab_id: id });
+  const closed = w.client.sent.find(m => m.type === 'decision-tabs');
+  assert.deepStrictEqual(closed.inline, []);
+  t.mock.timers.tick(CLAIM_GRACE_MS);
+});
+
+test('an inline decision that closes itself on a click leaves the inline list', async (t) => {
+  mockTime(t);
+  const w = world();
+  const id = await createDecision(w, { buttons: [{ label: 'Yes' }] });
+  w.client.sent.length = 0;
+  assert.strictEqual(decide(w, id, { index: 0 }).body.closed, true);
+  const lists = w.client.sent.filter(m => m.type === 'decision-tabs');
+  assert.deepStrictEqual(lists.at(-1).inline, []);
+  assert.ok(!w.displayTabs.has(id));
+  t.mock.timers.tick(CLAIM_GRACE_MS);
+});
+
+test('a follow-up on an inline decision stays inline; a decision added to a plain tab stays a tab', async (t) => {
+  mockTime(t);
+  const w = world();
+  const id = await createDecision(w, { buttons: [{ label: 'Yes' }], close_on_decision: false });
+  decide(w, id, { index: 0 });
+  w.client.sent.length = 0;
+  const r = await w.tools.update_display_tab.handler({ tab_id: id, html: PAGE, decision: { buttons: [{ label: 'Again' }] } });
+  assert.ok(!r.isError, r.content[0].text);
+  const list = w.client.sent.find(m => m.type === 'decision-tabs');
+  assert.deepStrictEqual(list.inline.map(e => [e.id, e.status]), [[id, 'open']]);
+  assert.ok(w.client.sent.some(m => m.type === 'update-display-tab' && m.id === id), 'the pane reloads the page');
+
+  const plain = parse(await w.tools.create_display_tab.handler({ session_id: 'owner-1', html: PAGE })).id;
+  w.client.sent.length = 0;
+  await w.tools.update_display_tab.handler({ tab_id: plain, html: PAGE, session_id: 'owner-1', decision: { buttons: [{ label: 'Go' }] } });
+  const list2 = w.client.sent.find(m => m.type === 'decision-tabs');
+  assert.ok(list2.tabs.some(x => x.id === plain && !x.inline));
+  assert.ok(!list2.inline.some(e => e.id === plain));
+  t.mock.timers.tick(CLAIM_GRACE_MS);
 });
 
 test('create_display_tab refuses a decision with no live owner, and a bad config', async () => {
@@ -341,6 +418,9 @@ test('onConnect hands a new browser window the waiting list', async () => {
   const msg = w.hooks.get('decision').onConnect();
   assert.strictEqual(msg.type, 'decision-tabs');
   assert.deepStrictEqual(msg.tabs.map(t => t.id), [id]);
+  // An inline decision has no tab to restore, so the connect-time list is how a window that
+  // opens later learns to draw it.
+  assert.deepStrictEqual(msg.inline.map(e => e.id), [id]);
 });
 
 // ── await_decision ───────────────────────────────────────────────────────────

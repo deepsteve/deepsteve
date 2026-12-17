@@ -51,6 +51,7 @@ import * as ViewCards from './view-cards.js';
 import * as ViewTasks from './view-tasks.js';
 import { createOneLiners } from './one-liners.js';
 import * as DecisionMode from './decision-mode.js';
+import * as InlineDecisions from './inline-decisions.js';
 import * as Onboarding from './onboarding.js';
 import { nsKey } from './storage-namespace.js';
 import { formatShortcut } from './shortcuts.js';
@@ -558,6 +559,9 @@ function notifyTabsChanged() {
   // Before the context filter: it reads DecisionMode as its suspend switch, and a closed
   // decision tab must be resolved (next decision, or the empty inbox) before it settles.
   DecisionMode.sync();
+  // A terminal that arrived after the server's list picks up its decision pane; a closed one
+  // lets it go.
+  InlineDecisions.sync();
   refreshContextFilter();
   // Also reached through onContextViewApplied, except with Projects off, where applyFilter()
   // returns early — and a closed active tab must take its footer and header with it either way.
@@ -6029,6 +6033,8 @@ async function init() {
         createModTab(msg.modId, { name: msg.name, url: msg.url });
       }
       if (msg.type === 'update-display-tab') {
+        // An inline decision has no tab: its page is in a pane below its owner's terminal.
+        InlineDecisions.reload(msg.id);
         const session = sessions.get(msg.id);
         if (session?.type === 'display-tab') {
           const iframe = session.container.querySelector('iframe');
@@ -6042,7 +6048,11 @@ async function init() {
         if (sessions.has(msg.id)) killSession(msg.id, { serverClosed: true });
       }
       if (msg.type === 'display-tab-state') applyDisplayTabState(msg);
-      if (msg.type === 'decision-tabs') DecisionMode.setDecisionTabs(msg.tabs);
+      if (msg.type === 'decision-tabs') {
+        // Panes first, so a Decision Tab mode switch to an owner's terminal finds its pane there.
+        InlineDecisions.setInlineDecisions(msg.inline);
+        DecisionMode.setDecisionTabs(msg.tabs);
+      }
       if (msg.type === 'version-status') {
         setUpdateAvailableBadge(!!msg.status?.updateAvailable);
         window.dispatchEvent(new CustomEvent('deepsteve:version-status', { detail: msg.status }));
@@ -6246,6 +6256,22 @@ async function init() {
     beforeEnter: () => { if (isOverviewActive()) toggleOverviewMode(); },
     // The filter's suspend switch just flipped: re-settle the strip, arrows and empty screens.
     onModeChanged: () => { notifyTabsChanged(); updateEmptyState(); },
+  });
+
+  // Inline decisions: a decision drawn below its owner's terminal instead of in a tab. The list
+  // rides the same `decision-tabs` message; see public/js/inline-decisions.js.
+  InlineDecisions.init({
+    // Terminal tabs only: an iframe-backed tab has no terminal to sit under.
+    getContainer: (id) => {
+      const s = sessions.get(id);
+      return s && s.term ? s.container : null;
+    },
+    // The same hookup a display tab's iframe gets in createDisplayTab(): it is the same page.
+    hookFrame: (iframe, id) => {
+      wrapRealmFetch(iframe.contentWindow, `display-tab:${id}`);
+      SessionHistory.claimHistoryKey(iframe.contentWindow);
+    },
+    toast: showToast,
   });
 
   // Initialize Terminal Search (Cmd+F)

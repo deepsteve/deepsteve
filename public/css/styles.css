@@ -2111,6 +2111,35 @@ kbd {
 #decision-inbox-empty .decision-inbox-btn { margin-top: 8px; padding: 6px 16px; font-size: 13px; font-family: inherit; color: var(--ds-text-primary); background: var(--ds-bg-tertiary); border: 1px solid var(--ds-border); border-radius: 6px; cursor: pointer; }
 #decision-inbox-empty .decision-inbox-btn:hover { background: var(--ds-bg-secondary); }
 
+/* ---- Inline decisions: a decision drawn below its owner's terminal (inline-decisions.js) ----
+   The pane is a child of the owner's .terminal-container, so it hides with the tab. The
+   container's box ends above it and the pane hangs below at top:100%; FitAddon measures the
+   container, so the terminal fits the space that is left. f is the pane's share of the box
+   from the container's top (below the view header) to the bottom of #terminals: the container
+   gives up f of that, and the pane is f/(1-f) of what the container keeps — the same pixels.
+   Overview mode tiles every tab (its inset:auto outranks the bottom here), and stands the pane down. */
+#terminals { --ds-inline-decision-f: 0.4; }
+#terminals > .terminal-container.has-inline-decision { bottom: calc(var(--ds-inline-decision-f) * (100% - var(--ds-view-header-h))); }
+.inline-decision { position: absolute; left: 0; right: 0; top: 100%; z-index: 2; height: calc(100% * var(--ds-inline-decision-f) / (1 - var(--ds-inline-decision-f))); display: flex; flex-direction: column; background: var(--ds-bg-secondary); border-top: 1px solid var(--ds-border); cursor: default; }
+#terminals.overview-mode .inline-decision { display: none; }
+.inline-decision-handle { position: absolute; left: 0; right: 0; top: -4px; height: 7px; cursor: row-resize; z-index: 1; }
+.inline-decision-handle:hover, .inline-decision-handle:focus-visible { background: var(--ds-accent-blue); opacity: 0.5; outline: none; }
+.inline-decision-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 10px; font-size: 12px; color: var(--ds-text-secondary); border-bottom: 1px solid var(--ds-border); user-select: none; min-width: 0; }
+.inline-decision-label { font-weight: 600; color: var(--ds-accent-blue); flex-shrink: 0; }
+.inline-decision-name { color: var(--ds-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inline-decision-chip { padding: 1px 8px; font-family: inherit; font-size: 12px; color: var(--ds-text-secondary); background: transparent; border: 1px solid var(--ds-border); border-radius: 10px; cursor: pointer; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inline-decision-chip.waiting::before { content: '● '; color: var(--ds-accent-blue); }
+.inline-decision-chip.selected { color: var(--ds-text-primary); border-color: var(--ds-accent-blue); }
+.inline-decision-chip:hover { background: var(--ds-bg-tertiary); }
+.inline-decision-spacer { flex: 1; }
+.inline-decision-close { padding: 0 6px; font-family: inherit; font-size: 12px; line-height: 18px; color: var(--ds-text-secondary); background: transparent; border: none; border-radius: 4px; cursor: pointer; flex-shrink: 0; }
+.inline-decision-close:hover { color: var(--ds-accent-red); background: var(--ds-bg-tertiary); }
+.inline-decision-body { flex: 1; min-height: 0; position: relative; }
+.inline-decision-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: none; display: none; }
+.inline-decision-frame.shown { display: block; }
+#terminals.inline-decision-dragging { cursor: row-resize; user-select: none; }
+#terminals.inline-decision-dragging iframe { pointer-events: none; }
+
 /* ---- Context Views (#522) ---- */
 #context-toggle.active { color: var(--ds-accent-blue); background: var(--ds-bg-tertiary); }
 

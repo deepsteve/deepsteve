@@ -172,3 +172,20 @@ test('focus moving to a tab that is not a decision leaves the mode rather than h
   assert.strictEqual(active, 'term3');
   assert.deepStrictEqual(strip.filter(hidden), []);
 });
+
+test('an inline decision counts as its owner\'s terminal tab, once however many it holds', () => {
+  DM.setDecisionTabs([{ id: 'x1', ownerSessionId: 'term2', inline: true }, { id: 'x2', ownerSessionId: 'term2', inline: true }, { id: 'dec1' }]);
+  assert.strictEqual(el('decision-mode-count').textContent, '2');
+  assert.ok(el('tab-term2').classList.contains('decision-tab'));
+  btn().click();
+  // Strip order: dec1 comes before term2.
+  assert.strictEqual(active, 'dec1');
+  assert.deepStrictEqual(strip.filter(hidden), ['term1', 'dec2']);
+  el('decision-next').click();
+  assert.strictEqual(active, 'term2', 'the mode shows the terminal the decision is drawn under');
+  // Answered: the owner stops being a decision in place, and the mode moves on rather than
+  // treating it as a jump away.
+  DM.setDecisionTabs([{ id: 'dec1' }]);
+  assert.strictEqual(DM.isDecisionModeActive(), true);
+  assert.strictEqual(active, 'dec1');
+});

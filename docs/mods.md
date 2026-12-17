@@ -1869,6 +1869,24 @@ wherever possible, typed in as a new prompt otherwise. The skill is
 prompt text, and a store at `statePath('display-tab-decisions.json')`), `tools.js` (the tools and
 routes), and `decision-bar.js` (the in-page bar).
 
+- **Inline by default.** A decision created without `separate_tab: true` is recorded `inline`
+  and opens no tab: the server sends no `open-display-tab`, and the browser draws the page in a
+  pane below the owner's terminal (`public/js/inline-decisions.js`). It is still a display tab
+  underneath — the same page, injected bar, routes, close stack and `await_decision` — so only
+  the browser's placement differs. `update_display_tab`'s re-arm keeps `inline`; a decision
+  added to a plain tab, or to one reopened from the close stack, stays a tab. Every
+  `decision-tabs` message carries `inline`: each inline record whose page still exists, answered
+  or not, so an answered pane with `close_on_decision: false` can keep saying what was sent.
+  - **Layout.** The pane is a child of the owner's `.terminal-container`, like the History pane,
+    so it hides with the tab. `.has-inline-decision` moves the container's `bottom` up and the
+    pane hangs below it at `top: 100%`, so FitAddon (which measures the xterm element's parent)
+    fits the terminal to the space left and the container's ResizeObserver refits on every
+    change. The split is one fraction, `--ds-inline-decision-f` on `#terminals`, dragged from
+    the pane's top edge and kept in localStorage. Overview mode hides the pane.
+  - **Iframes are kept.** A later list adds and drops iframes but never reloads one it has, so
+    picks the user made in the page survive. Only `update-display-tab` reloads it.
+  - **The pane's ✕ is a tab's ✕**: the same `DELETE /api/display-tab/:id`, so it goes on the
+    close stack and reopens as a tab with no buttons.
 - **Owner.** `create_display_tab`'s `session_id` is recorded as the owner, and a decision is
   refused when it is not a live shell. `update_display_tab` with a `decision` replaces the buttons
   and re-arms the tab (`status: 'open'`) — the follow-up path; it needs `session_id` only to turn
@@ -1939,7 +1957,7 @@ routes), and `decision-bar.js` (the in-page bar).
   sends it **before** the open, so a window already in the mode sees the new tab as a decision.
   `#decision-mode-btn` shows only while this window has one open. The mode marks every other tab
   `.decision-hidden` (which `getVisibleTabIds()` skips, so the strip's arrows and the ⌘-hold
-  switcher step through decisions only), suspends the context filter via
+  switcher step through decisions only; an inline decision counts as its owner's terminal tab), suspends the context filter via
   `isFilterSuspended`, and shows `#decision-inbox-empty` when none are left. Focus moving to a tab
   that is not a decision (a new terminal, a jump from a panel) leaves the mode, so nothing the
   user opened is ever hidden.

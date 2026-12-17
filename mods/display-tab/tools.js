@@ -60,16 +60,35 @@ function sendToClients(msg) {
   }
 }
 
-/** Decision tabs still waiting on an answer — what the client's Decision Tab mode lists. */
+/**
+ * Decision tabs still waiting on an answer — what the client's Decision Tab mode lists. An
+ * inline one is flagged, because the tab the mode shows for it is its owner's terminal.
+ */
 function openDecisionTabs() {
   return store.list()
     .filter(r => r.status === 'open')
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
-    .map(r => ({ id: r.id, name: r.name, ownerSessionId: r.ownerSessionId, createdAt: r.createdAt }));
+    .map(r => ({ id: r.id, name: r.name, ownerSessionId: r.ownerSessionId, createdAt: r.createdAt, ...(r.inline ? { inline: true } : {}) }));
+}
+
+/**
+ * Every inline decision whose page still exists, answered or not: the panes the browser draws
+ * below their owners' terminals. An answered one stays until its page closes, the same as an
+ * answered tab with close_on_decision:false, so the bar can say what was sent.
+ */
+function inlineDecisions() {
+  return store.list()
+    .filter(r => r.inline)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+    .map(r => ({ id: r.id, name: r.name, ownerSessionId: r.ownerSessionId, status: r.status, createdAt: r.createdAt }));
+}
+
+function decisionTabsMessage() {
+  return { type: 'decision-tabs', tabs: openDecisionTabs(), inline: inlineDecisions() };
 }
 
 function broadcastDecisionTabs() {
-  sendToClients({ type: 'decision-tabs', tabs: openDecisionTabs() });
+  sendToClients(decisionTabsMessage());
 }
 
 // Also server.js's display-tab delete hook, so a tab the user ✕-closes (DELETE
@@ -234,24 +253,25 @@ function init(context) {
     context.registerDisplayTabHooks('decision', {
       inject: injectDecisionBar,
       onDelete: forgetDecision,
-      onConnect: () => ({ type: 'decision-tabs', tabs: openDecisionTabs() }),
+      onConnect: decisionTabsMessage,
     });
   }
 
   return {
     create_display_tab: {
-      description: 'Create a new browser tab displaying arbitrary HTML content (charts, dashboards, reports). The HTML is rendered in a sandboxed iframe. Supply the page EITHER inline via html OR — cheaper, preferred when the page already exists on disk — via file_path, which the server reads itself so you do not re-emit the document as output tokens. The page is served from the deepsteve origin, so use window.location.origin or relative /api/... URLs to call back into deepsteve; never hard-code a port. The tab opens in your browser window and is scoped to your Project view (it appears only in the project you spawned it from, like a regular session tab); the server reads your session off the MCP request, so session_id can be omitted. Pass `decision` to add a row of buttons, then call await_decision with the returned id to receive the click. Pass `locked: true` for a page the user wants kept: a locked tab cannot be closed until someone unlocks it.',
+      description: 'Create a new browser tab displaying arbitrary HTML content (charts, dashboards, reports). The HTML is rendered in a sandboxed iframe. Supply the page EITHER inline via html OR — cheaper, preferred when the page already exists on disk — via file_path, which the server reads itself so you do not re-emit the document as output tokens. The page is served from the deepsteve origin, so use window.location.origin or relative /api/... URLs to call back into deepsteve; never hard-code a port. The tab opens in your browser window and is scoped to your Project view (it appears only in the project you spawned it from, like a regular session tab); the server reads your session off the MCP request, so session_id can be omitted. Pass `decision` to add a row of buttons, then call await_decision with the returned id to receive the click. A decision shows inline, in a pane below your own terminal, unless you pass `separate_tab: true`. Pass `locked: true` for a page the user wants kept: a locked tab cannot be closed until someone unlocks it.',
       schema: {
         session_id: z.string().optional().describe('Your DEEPSTEVE_SESSION_ID — targets the correct browser window and scopes the tab to your project. Auto-detected from the MCP request when omitted or not a running session'),
         html: z.string().optional().describe('Full HTML content to display (can include inline CSS/JS, e.g. Chart.js visualizations). Mutually exclusive with file_path'),
         file_path: z.string().optional().describe('Absolute path to an HTML file the server reads instead of you passing html. Mutually exclusive with html'),
         replacements: z.record(z.string()).optional().describe('Literal find→replace pairs applied to the HTML server-side, e.g. {"%%CHANNEL%%": "slot-ab3f9c12"} — lets a file on disk stay a reusable template'),
         name: z.string().optional().describe('Tab name (defaults to "Display")'),
-        decision: decisionSchema.describe('Make this a decision tab: a row of buttons along the bottom. Then call await_decision with the returned id — it returns the choice ("[Decision tab …] The user chose: …").'),
+        decision: decisionSchema.describe('Make this a decision tab: a row of buttons along the bottom. Then call await_decision with the returned id — it returns the choice ("[Decision tab …] The user chose: …"). It shows inline below your terminal unless separate_tab is true.'),
+        separate_tab: z.boolean().optional().describe('With decision: open it as its own tab instead of inline in a pane below your terminal. Use it for a page that needs the full window, such as a large mockup or a side-by-side comparison. Default false'),
         locked: z.boolean().optional().describe('Lock the tab so it cannot be closed — by the user\'s ✕ or by close_display_tab — until it is unlocked (update_display_tab with locked:false, or the tab\'s right-click menu). Default false'),
         view: z.string().optional().describe(SPAWN_VIEW_DESCRIPTION),
       },
-      handler: async ({ session_id, html, file_path, replacements, name, decision: rawDecision, locked, view }, extra) => {
+      handler: async ({ session_id, html, file_path, replacements, name, decision: rawDecision, separate_tab, locked, view }, extra) => {
         const spawnView = cleanSpawnView(view);
         if (spawnView.error) return { content: [{ type: 'text', text: spawnView.error }], isError: true };
         const resolved = resolveHtml({ html, file_path, replacements });
@@ -279,6 +299,11 @@ function init(context) {
           config = norm.config;
         }
 
+        // A decision is drawn below its owner's terminal unless the agent asked for a tab. It is
+        // still a display tab underneath — the same page, bar, routes and close stack — so the
+        // only thing inline changes is where the browser puts it.
+        const inline = !!config && separate_tab !== true;
+
         const caller = shells.get(ownerId);
         const windowId = caller?.windowId || null;
         // Scope the display tab to the caller's context: the Context Views filter
@@ -292,14 +317,24 @@ function init(context) {
         // Before the open goes out: the lock's state broadcast must reach the browser first.
         if (locked) setDisplayTabLocked(id, true);
         if (config) {
-          store.set(id, { ownerSessionId: ownerId, name: tabName, config, status: 'open', createdAt: Date.now(), decidedAt: null, choice: null });
+          store.set(id, { ownerSessionId: ownerId, name: tabName, config, status: 'open', createdAt: Date.now(), decidedAt: null, choice: null, ...(inline ? { inline: true } : {}) });
         }
-        log(`[MCP] create_display_tab: id=${id}, name=${tabName}, caller=${ownerId}${ownerId !== session_id ? ` (passed ${session_id})` : ''}, cwd=${cwd || '(none)'}, source=${file_path ? `file:${file_path}` : 'inline'}${replacements ? `, replacements=${resolved.applied} applied/${resolved.unmatched} unmatched` : ''}${config ? `, decision=${config.buttons.length} buttons` : ''}${locked ? ', locked' : ''}`);
+        log(`[MCP] create_display_tab: id=${id}, name=${tabName}, caller=${ownerId}${ownerId !== session_id ? ` (passed ${session_id})` : ''}, cwd=${cwd || '(none)'}, source=${file_path ? `file:${file_path}` : 'inline'}${replacements ? `, replacements=${resolved.applied} applied/${resolved.unmatched} unmatched` : ''}${config ? `, decision=${config.buttons.length} buttons, ${inline ? 'below the terminal' : 'separate tab'}` : ''}${locked ? ', locked' : ''}`);
 
         // The list goes out BEFORE the open, so a browser in Decision Tab mode already knows
         // the tab it is about to create is a decision — otherwise it would read as an
         // unrelated tab being opened and leave the mode.
         if (config) broadcastDecisionTabs();
+
+        // Inline: that list is the whole announcement. Every window draws the pane under the
+        // owner's terminal wherever that terminal is, and a window that connects later gets the
+        // list from onConnect — there is no tab to open.
+        if (inline) {
+          const result = { id, name: tabName, decision: true, shown: 'below your terminal' };
+          if (locked) result.locked = true;
+          result.message = `It is showing in a pane below your terminal. Now call await_decision with tab_id "${id}": it returns the user's choice.`;
+          return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+        }
 
         // Notify browser to open the display tab (same window-targeting as open_terminal)
         const readyClients = [...reloadClients].filter(c => c.readyState === 1);
@@ -344,6 +379,7 @@ function init(context) {
         if (locked) result.locked = true;
         if (config) {
           result.decision = true;
+          result.shown = 'separate tab';
           result.message = `Now call await_decision with tab_id "${id}": it returns the user's choice.`;
         }
         return { content: [{ type: 'text', text: JSON.stringify(result) }] };
@@ -398,6 +434,9 @@ function init(context) {
             createdAt: prev ? prev.createdAt : Date.now(),
             decidedAt: null,
             choice: null,
+            // A follow-up asks in the same place: an inline decision stays inline. A tab that was
+            // not a decision (or one reopened from the close stack) is already a tab, so it stays one.
+            ...(prev && prev.inline ? { inline: true } : {}),
           };
         }
 

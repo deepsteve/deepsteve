@@ -3,7 +3,8 @@
 // A decision tab is a display tab with a row of buttons whose click goes back to the agent
 // (mods/display-tab/decision.js). The server owns which tabs are still waiting on an answer
 // and pushes the list as a `decision-tabs` message on the control socket; this module only
-// intersects that list with the tabs this window actually has.
+// intersects that list with the tabs this window actually has. A decision shown inline counts
+// as its owner's terminal tab, which is where it is drawn.
 //
 // The #decision-mode-btn shows only while this window has a decision tab open (or while the
 // mode is on, so it can be left from the empty inbox). Entering the mode:
@@ -41,9 +42,14 @@ export function localDecisionIds() {
   return (cb.getAllTabIds ? cb.getAllTabIds() : []).filter(id => pending.has(id));
 }
 
-/** The server's list arrived (on connect, and on every change). */
+/**
+ * The server's list arrived (on connect, and on every change). An inline decision has no tab of
+ * its own; it is drawn below its owner's terminal (inline-decisions.js), so the tab that holds it
+ * is the owner's.
+ */
 export function setDecisionTabs(tabs) {
-  pendingIds = Array.isArray(tabs) ? tabs.map(t => t && t.id).filter(Boolean) : [];
+  const ids = Array.isArray(tabs) ? tabs.map(t => t && (t.inline ? t.ownerSessionId : t.id)).filter(Boolean) : [];
+  pendingIds = [...new Set(ids)];
   sync();
 }
 
