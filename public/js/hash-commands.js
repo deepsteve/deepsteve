@@ -291,20 +291,15 @@ function handleCharacter(ch) {
 
   buffer += ch;
 
-  // Check if we should lock to a command (typed command name + space)
+  // A command name followed by a space locks the palette to that command. Only Enter
+  // runs it, for every command. A space used to run a command without an argument at
+  // once, so the Space after a Tab completion (`#aut` Tab Space) sent #autonomous.
   if (!lockedCommand) {
     const parts = buffer.split(' ');
     if (parts.length > 1) {
       const cmdName = parts[0].toLowerCase();
       const match = HASH_COMMANDS.find(c => c.name === cmdName);
-      if (match && match.argument) {
-        lockedCommand = match;
-      } else if (match) {
-        // Command without arguments — execute immediately on space
-        deactivate();
-        executeCommand(match, '');
-        return;
-      }
+      if (match) lockedCommand = match;
     }
   }
 
@@ -466,15 +461,22 @@ export function beforeSend(data, container, term) {
         activate(container);
         return true;
       }
-      // Pasted or batched input like "#terminal" or "#terminal\r"
+      // Pasted or batched input like "#terminal" or "#terminal\r".
       // Left-trim so a pasted/batched `# terminal` matches like `#terminal` does.
-      const text = (data.endsWith('\r') ? data.slice(1, -1) : data.slice(1)).replace(/^\s+/, '');
+      const submitted = data.endsWith('\r');
+      const text = (submitted ? data.slice(1, -1) : data.slice(1)).replace(/^\s+/, '');
       const spaceIdx = text.indexOf(' ');
       const cmdName = (spaceIdx >= 0 ? text.slice(0, spaceIdx) : text).toLowerCase();
       const arg = spaceIdx >= 0 ? text.slice(spaceIdx + 1) : '';
       const cmd = HASH_COMMANDS.find(c => c.name === cmdName);
-      if (cmd) {
+      if (cmd && submitted) {
         executeCommand(cmd, arg);
+        return true;
+      }
+      // Without its Enter, a command opens the palette filled in and waits for one.
+      if (cmd) {
+        activate(container);
+        for (const ch of text) if (ch.charCodeAt(0) >= 32) handleCharacter(ch);
         return true;
       }
     }

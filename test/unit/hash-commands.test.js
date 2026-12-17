@@ -185,6 +185,55 @@ test('Tab on a command with an argument locks it, ready for the argument', async
   assert.deepStrictEqual(calls, [['tab', 'myname']]);
 });
 
+// Only Enter runs a command. A space after a command name used to run any command
+// without an argument, so the Space after a Tab completion sent it: `#aut` Tab Space
+// sent #autonomous to the agent.
+const ALL_COMMANDS = ['terminal', 'tab', 'close', 'autonomous', 'settings', 'mods'];
+
+for (const name of ALL_COMMANDS) {
+  test(`#${name.slice(0, 3)} Tab Space runs nothing; Enter runs #${name}`, async () => {
+    const { calls, key, type } = await setup();
+    type('#' + name.slice(0, 3));   // a name prefix, so it ranks first and Tab picks it
+    key('\t');
+    key(' ');
+    assert.deepStrictEqual(calls, [], `#${name}: nothing ran before Enter`);
+    key('\r');
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0][0], name);
+  });
+
+  test(`#${name} typed in full, then Space, runs nothing until Enter`, async () => {
+    const { calls, key, type } = await setup();
+    type(`#${name} `);
+    assert.deepStrictEqual(calls, [], `#${name}: nothing ran before Enter`);
+    key('\r');
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0][0], name);
+  });
+}
+
+test('pasted "#autonomous" without Enter fills the palette and waits for Enter', async () => {
+  const { calls, key } = await setup();
+  assert.strictEqual(key('#autonomous'), true);
+  assert.deepStrictEqual(calls, []);
+  key('\r');
+  assert.deepStrictEqual(calls, [['autonomous']]);
+});
+
+test('pasted "#tab myname" without Enter waits for Enter, argument intact', async () => {
+  const { calls, key } = await setup();
+  assert.strictEqual(key('#tab myname'), true);
+  assert.deepStrictEqual(calls, []);
+  key('\r');
+  assert.deepStrictEqual(calls, [['tab', 'myname']]);
+});
+
+test('a pasted "#word" that is not a command still goes to the PTY', async () => {
+  const { calls, key } = await setup();
+  assert.strictEqual(key('#include <stdio.h>'), false);
+  assert.deepStrictEqual(calls, []);
+});
+
 test('Tab with no match runs nothing and keeps the palette open', async () => {
   const { calls, key, type } = await setup();
   type('#zzz');
@@ -218,9 +267,11 @@ test('# terminal (leading space) + Enter executes the command', async () => {
   assert.deepStrictEqual(calls, [['terminal']]);
 });
 
-test('# terminal (leading space) executes on the trailing space', async () => {
-  const { calls, type } = await setup();
+test('# terminal (leading space) waits for Enter after a trailing space', async () => {
+  const { calls, key, type } = await setup();
   type('# terminal ');
+  assert.deepStrictEqual(calls, []);
+  key('\r');
   assert.deepStrictEqual(calls, [['terminal']]);
 });
 
