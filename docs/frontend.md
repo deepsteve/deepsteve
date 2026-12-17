@@ -188,15 +188,17 @@ because overview only ever switches the place on screen.
   Label, else Claude Code's title, else the first prompt — and an agent with none yet, or any
   other kind of tab, shows its tab name. The glyph says the kind; the tab you were on is ringed;
   a tab waiting for you carries overview's green dot. Clicking an icon opens its tab.
-- **Up and down work like a view's cards grid.** `#project-desktop-tab`, a tab-shaped "⊞ Desktop"
-  right after `#views-toggle`, shows while the project's layout is Desktop and raises it. While it
-  is up no tab reads as active and the terminal is blurred. `switchTo()` takes it down, and so
-  does leaving the project. It comes up when Desktop is picked, when a project laid out as one is
-  **picked** (context-views calls `cb.onContextPicked` at the end of `selectContext()`), and after
-  a reload's restore. `revealTabContext()` is not a pick, so a new tab or a notification jump into
-  a desktop project lands on that tab. Only one of the cards grid, the task board and the desktop
-  covers the terminals at a time; app.js's shared `setStripActive` keeps a tab from being marked
-  active under whichever is still up.
+- **Up and down work like a view's cards grid**, with the ⊞ as the only way in: nothing for the
+  desktop is drawn in the tab strip. While it is up no tab reads as active and the terminal is
+  blurred. `switchTo()` takes it down (an icon opened, a tab pressed), and so does leaving the
+  project. It comes up when Desktop is picked (the ⊞, again to come back to it) and after a
+  reload's restore. **Picking the project** — its row, ⌘↑/↓ — is the way back to the regular view:
+  the project stops being a desktop and the tab you were on is shown (context-views calls
+  `cb.onContextPicked` at the end of `selectContext()`, except for the ⊞'s own pick).
+  `revealTabContext()` is not a pick, so a new tab or a notification jump into a desktop project
+  lands on that tab and leaves the layout alone. Only one of the cards grid, the task board and
+  the desktop covers the terminals at a time; app.js's shared `setStripActive` keeps a tab from
+  being marked active under whichever is still up.
 - **Which projects are a desktop** is a browser-wide preference: `localStorage`
   `deepsteve-project-desktop`, a list of project ids. Overview keeps its own per-window, per-place
   state (#590) and its own browser-wide tall/tiled choice, so the menu reads overview through

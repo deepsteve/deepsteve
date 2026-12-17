@@ -5794,8 +5794,8 @@ async function init() {
     layoutMenu: (ctx) => ProjectLayout.menuFor(ctx),
     layoutOf: (ctx) => ProjectLayout.layoutOf(ctx),
     pickLayout: (ctx, layout) => ProjectLayout.setLayout(layout),
-    // A pick, never a reveal: a project laid out as a desktop shows it when you arrive.
-    onContextPicked: () => ProjectLayout.arrive(),
+    // A pick, never a reveal: the way back to the project's regular view, off its desktop.
+    onContextPicked: () => ProjectLayout.onPicked(),
   });
 
   // Project Mods (#618). Everything about the active view arrives through these, so
@@ -5941,6 +5941,8 @@ async function init() {
       set: (on, layout) => setOverviewOn(on, layout),
     },
     openTab: (id) => onTabStripClick(id),
+    // Off the desktop by a pick: the tab you were on, fitted and focused like any switch to it.
+    showActiveTab: () => { if (activeId && getVisibleTabIds().includes(activeId)) switchTo(activeId); },
     setStripActive,
     beforeShow: () => { ViewCards.dismiss(); ViewTasks.dismiss(); },
     onUpChanged: () => renderViewRows(),

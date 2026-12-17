@@ -320,7 +320,7 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
    than as Tabs. The Desktop layout (project-layout.js) puts #project-desktop over #terminals at
    the cards grid's z-index: one icon per tab on screen, filling rows left to right from the top
    left, each a window closed to a tile (the thick top border is its title bar) over the tab's
-   Summary. #project-desktop-tab, at the head of the strip, raises it. */
+   Summary. The ⊞ is its only way in: nothing for it is drawn in the tab strip. */
 .context-row-layout {
   flex-shrink: 0;
   width: 22px;
@@ -345,12 +345,6 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
 .context-row-layout:focus-visible { opacity: 1; outline: 1px solid var(--ds-accent-blue); outline-offset: -1px; }
 .context-row-layout.on { opacity: 1; color: var(--ds-accent-blue); }
 #context-rail.collapsed .context-row-layout { display: none; }
-
-#project-desktop-tab.hidden { display: none; }
-.tab.project-desktop-tab { flex-shrink: 0; min-width: 0; margin-right: 4px; }
-.project-desktop-tab .project-desktop-glyph { font-size: 13px; line-height: 1; color: var(--ds-accent-blue); }
-#app-container.vertical-layout .tab.project-desktop-tab { margin-right: 0; margin-bottom: 4px; padding-right: 12px; }
-#app-container.vertical-layout.icon-rail .project-desktop-tab .project-desktop-glyph { display: none; }
 
 #project-desktop {
   position: absolute;

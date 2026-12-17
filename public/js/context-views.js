@@ -777,7 +777,7 @@ function makeLayoutButton(ctx) {
 
 /** Lay `ctx` out as `layout`, picking it first: a layout is shown where you are. */
 function pickLayout(ctx, layout) {
-  selectContext(ctx.id);
+  selectContext(ctx.id, { forLayout: true });
   cb.pickLayout?.(ctx, layout);
 }
 
@@ -1294,14 +1294,14 @@ function endRowDrag() {
 // opened from another project's row, setActiveContext(). Picking a project leaves whatever is
 // in the view slot, through ModManager's one entry point, so the project is what you see —
 // before this, an app stayed fullscreen whenever the filter had no tab to snap-switch to.
-function selectContext(id) {
+function selectContext(id, { forLayout = false } = {}) {
   ModManager.leaveForProject();
   collapseArchivedOnPick(id);
   applyContext(id, { picked: true });
-  // Last, after the filter has settled and any snap-switch is done: a project laid out as a
-  // desktop shows it when you arrive (project-layout.js). Never from revealTabContext() — a
-  // jump into the project lands on the tab it was sent to.
-  cb.onContextPicked?.(id);
+  // Last, after the filter has settled and any snap-switch is done: picking a project is the way
+  // back to its regular view, so one showing its desktop stops (project-layout.js). Not for the
+  // ⊞, which picks the project to lay it out, and never from revealTabContext().
+  if (!forLayout) cb.onContextPicked?.(id);
 }
 
 // Auto-collapse (the Archived header's right-click toggle, default on): picking a live project,

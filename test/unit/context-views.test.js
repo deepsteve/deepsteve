@@ -1703,7 +1703,7 @@ test('a click on ⊞ opens the desktop at once: the project is picked, then laid
   const before = createdEls.length;
   btn.listeners.click({ stopPropagation: () => {} });
   assert.strictEqual(mod.getActiveContextId(), 'ctxb');
-  assert.deepStrictEqual(log, [['picked', 'ctxb'], ['pick', 'ctxb', 'desktop']], 'selected first, so the desktop is shown where you are');
+  assert.deepStrictEqual(log, [['pick', 'ctxb', 'desktop']], 'selected first, so the desktop is shown where you are — and not as a pick, which means "back to the regular view"');
   assert.ok(!createdEls.slice(before).some(el => el.className.includes('context-layout-menu')), 'no menu in the way');
 });
 
@@ -1721,7 +1721,8 @@ test('a right-click on ⊞ lists the layouts with the current one ticked, instea
 
   menu.children[1].onclick();
   assert.strictEqual(mod.getActiveContextId(), 'ctxb');
-  assert.deepStrictEqual(log, [['picked', 'ctxb'], ['pick', 'ctxb', 'desktop']], 'selected first, so the layout is switched where you are');
+  assert.strictEqual(log.length, 1);
+  assert.deepStrictEqual(log, [['pick', 'ctxb', 'desktop']], 'selected first, so the layout is switched where you are');
 
   // paintLayoutButtons() relights without a re-render.
   const fresh = layoutButtonOf(railChildren(rail, 'context-list')[0].children[2]);
@@ -1730,7 +1731,7 @@ test('a right-click on ⊞ lists the layouts with the current one ticked, instea
   assert.ok(fresh.classList.contains('on'));
 });
 
-test('a pick says so after the filter settles; a reveal into the project does not', async () => {
+test('a pick (the way back to the regular view) says so after the filter settles; a reveal into the project does not', async () => {
   const log = [];
   const { mod, openNewTab } = await setup({ contexts: layoutContexts(), tabs: { t1: '/repo/a' }, extraCb: layoutCb(log) });
   mod.setActiveContext('ctxa');

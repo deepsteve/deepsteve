@@ -14,14 +14,14 @@
  * browser-wide preference (localStorage `deepsteve-project-desktop`, a list of project ids), like
  * the rail's other appearance keys; whether the desktop is UP is this window's, in memory.
  *
- * It works like a view's cards grid (view-cards.js). #project-desktop sits over #terminals, and
- * #project-desktop-tab, a tab-shaped button at the head of the strip, is shown while the
- * project's layout is Desktop and raises it. While it is up no real tab reads as active and the
- * terminal under it has lost focus. Any tab switched to takes it down (app.js calls dismiss()
- * from switchTo), and so does leaving the project. It comes up when Desktop is picked, when the
- * Desktop tab is pressed, when the project is picked (arrive()), and once a reload has restored
- * its tabs (arrive() again). A jump into the project from elsewhere — a new tab, a notification —
- * is not a pick, so it lands on the tab it was sent to.
+ * It works like a view's cards grid (view-cards.js), with the ⊞ as its only way in: there is no
+ * button for it in the tab strip. #project-desktop sits over #terminals. While it is up no real
+ * tab reads as active and the terminal under it has lost focus. Any tab switched to takes it down
+ * (app.js calls dismiss() from switchTo), and so does leaving the project. It comes up when
+ * Desktop is picked (the ⊞, again to come back to it) and once a reload has restored its tabs
+ * (arrive()). Picking the project in the rail, or with ⌘↑/↓, is the way back to its regular view:
+ * it stops being a desktop (onPicked()). A jump into the project from elsewhere — a new tab, a
+ * notification — is not a pick, so it lands on the tab it was sent to.
  *
  * Imports neither views module nor overview-mode.js; app.js injects what it needs. render() is
  * called from the end of every filter pass and never asks for one.
@@ -32,7 +32,6 @@ import { createOneLiners, oneLiner } from './one-liners.js';
 
 const DESKTOP_KEY = nsKey('deepsteve-project-desktop');  // localStorage: [contextId] laid out as a desktop
 const POLL_MS = 5000;
-export const LAYOUT_GLYPH = '⊞';
 
 /** Every layout, in menu order. The overview ones are offered only while overview mode is on. */
 export const LAYOUTS = [
@@ -46,7 +45,6 @@ export const LAYOUTS = [
 const KIND_GLYPH = { agent: '✦', terminal: '>_', 'display-tab': '▤', 'project-mod': '◆', 'mod-tab': '◆' };
 
 let cb = {};
-let tabEl = null;
 let paneEl = null;
 let desktops = new Set();   // project ids laid out as a desktop
 let up = false;             // is the desktop showing — this window only
@@ -106,10 +104,14 @@ export function setLayout(layout) {
     if (!desktops.has(ctx.id)) { desktops.add(ctx.id); saveDesktops(); }
     show();
   } else {
+    const wasUp = up;
     if (desktops.delete(ctx.id)) saveDesktops();
     dismiss();
-    if (layout === 'tabs') cb.overview?.set?.(false);
-    else cb.overview?.set?.(true, layout);
+    if (layout !== 'tabs') cb.overview?.set?.(true, layout);
+    else {
+      cb.overview?.set?.(false);
+      if (wasUp) cb.showActiveTab?.();
+    }
   }
   render();
   cb.onLayoutChanged?.();
@@ -129,9 +131,24 @@ export function onOverviewOn() {
 }
 
 /**
- * You arrived at the active project: picked it in the rail, or reloaded into it. A desktop
- * project shows its desktop. Before the projects have loaded there is no project to ask about,
- * so the arrival waits for render() to see one — unless a tab is switched to first.
+ * The project was picked in the rail (or with ⌘↑/↓): that is the way back to its regular view.
+ * A desktop project stops being one, and if its desktop was up, the tab you were on is shown.
+ */
+export function onPicked() {
+  const ctx = ctxNow();
+  if (!ctx || !desktops.delete(ctx.id)) return;
+  saveDesktops();
+  const wasUp = up;
+  dismiss();
+  render();
+  cb.onLayoutChanged?.();
+  if (wasUp) cb.showActiveTab?.();
+}
+
+/**
+ * A reload arrived at the active project: a desktop project shows its desktop. Before the
+ * projects have loaded there is no project to ask about, so the arrival waits for render() to
+ * see one — unless a tab is switched to first.
  */
 export function arrive() {
   const ctx = ctxNow();
@@ -187,36 +204,6 @@ function wantFacts() {
   return facts.want((cb.desktopTabs?.() || []).filter(t => t.kind === 'agent').map(t => t.id));
 }
 
-function ensureTab() {
-  if (tabEl && tabEl.isConnected) return tabEl;
-  const wrapper = document.getElementById('tabs-list-wrapper');
-  if (!wrapper || !document.getElementById('tabs-list')) return null;
-  tabEl = document.createElement('div');
-  tabEl.id = 'project-desktop-tab';
-  tabEl.className = 'tab project-desktop-tab hidden';
-  tabEl.setAttribute('role', 'tab');
-  tabEl.title = 'Show the desktop';
-  // .tab-icon shows only in the collapsed rail, where the label and glyph do not (styles.css).
-  const icon = document.createElement('span');
-  icon.className = 'tab-icon';
-  icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = LAYOUT_GLYPH;
-  const glyph = document.createElement('span');
-  glyph.className = 'project-desktop-glyph';
-  glyph.setAttribute('aria-hidden', 'true');
-  glyph.textContent = LAYOUT_GLYPH;
-  const label = document.createElement('span');
-  label.className = 'tab-label';
-  label.textContent = 'Desktop';
-  tabEl.append(icon, glyph, label);
-  tabEl.addEventListener('click', () => show());
-  // First at the head of the strip, right after the views toggle: ahead of a view's superview,
-  // the slot and the tabs, whichever of them is drawn.
-  const ref = [...wrapper.children].find(c => c.id !== 'views-toggle') || null;
-  wrapper.insertBefore(tabEl, ref);
-  return tabEl;
-}
-
 function ensurePane() {
   if (paneEl && paneEl.isConnected) return paneEl;
   const host = document.getElementById('terminals');
@@ -231,22 +218,15 @@ function ensurePane() {
 }
 
 /**
- * Redraw the Desktop tab and, while it is up, the desktop. DOM only: called from the end of every
- * filter pass, so it never asks for one.
+ * Redraw the desktop while it is up. DOM only: called from the end of every filter pass, so it
+ * never asks for one.
  */
 export function render() {
-  const el = ensureTab();
   const ctx = ctxNow();
   const on = !!ctx && desktops.has(ctx.id);
   if (pendingArrival && ctx) { pendingArrival = false; if (on) show(); return; }
   // The desktop belongs to the project it was raised in, and only while that is a desktop.
   if (up && (!on || ctx.id !== upFor)) setUp(false);
-
-  if (el) {
-    el.classList.toggle('hidden', !on);
-    el.classList.toggle('active', up && on);
-    el.setAttribute('aria-selected', up && on ? 'true' : 'false');
-  }
   renderPane(ctx, up && on ? cb.desktopTabs?.() || [] : null);
 }
 

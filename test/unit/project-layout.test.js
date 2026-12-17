@@ -110,7 +110,7 @@ async function setup({ ctx = FNCORE, tabs = [], answers = {}, stored = null, ove
 
   const state = {
     ctx, tabs, answers, overviewOn, overviewLayout: 'tall', overviewEnabled,
-    fetches: [], opened: [], strip: [], overview: [], before: 0, layoutChanges: 0,
+    fetches: [], opened: [], strip: [], overview: [], before: 0, layoutChanges: 0, shown: 0,
   };
   globalThis.fetch = async (url) => {
     state.fetches.push(url);
@@ -134,15 +134,15 @@ async function setup({ ctx = FNCORE, tabs = [], answers = {}, stored = null, ove
       },
     },
     openTab: (id) => state.opened.push(id),
+    showActiveTab: () => state.shown++,
     setStripActive: (on) => state.strip.push(on),
     beforeShow: () => state.before++,
     onLayoutChanged: () => state.layoutChanges++,
   });
-  const desktopTab = () => wrapper.children.find(c => c.id === 'project-desktop-tab');
   const pane = () => terminals.children.find(c => c.id === 'project-desktop');
   const icons = () => (pane().children[0] ? pane().children[0].children : []);
   const names = () => icons().map(i => i.children[1].textContent);
-  return { mod, state, wrapper, xterm, desktopTab, pane, icons, names };
+  return { mod, state, wrapper, xterm, pane, icons, names };
 }
 
 const TABS = [
@@ -185,7 +185,7 @@ test('Desktop is kept per project, in localStorage, and read back on load', asyn
 // --------------------------------------------------------------------- the desktop
 
 test('picking Desktop takes the grid down first, then puts the desktop up: one icon per tab, named with its Summary', async () => {
-  const { mod, state, desktopTab, pane, icons, names, xterm } = await setup({
+  const { mod, state, pane, icons, names, xterm } = await setup({
     tabs: TABS,
     overviewOn: true,
     answers: { a1: { prompt: 'Why does the build fail on CI?', title: 'Fix CI build failure', supported: true } },
@@ -198,8 +198,6 @@ test('picking Desktop takes the grid down first, then puts the desktop up: one i
   assert.deepStrictEqual(state.strip, [false], 'no real tab reads as active under the desktop');
   assert.ok(xterm.blurred, 'keys can no longer reach the terminal underneath');
   assert.strictEqual(state.layoutChanges, 1, 'the rail relights its ⊞');
-  assert.ok(!desktopTab().classList.contains('hidden'));
-  assert.ok(desktopTab().classList.contains('active'));
   assert.ok(!pane().classList.contains('hidden'));
 
   assert.deepStrictEqual(names(), ['claude', 'zsh', '#549 Fix login', 'Charts'], "until the Summaries land, the tab's name");
@@ -226,32 +224,26 @@ test('picking Desktop takes the grid down first, then puts the desktop up: one i
   assert.deepStrictEqual(state.opened, ['t1'], 'clicking an icon opens its tab');
 });
 
-test('the Desktop tab sits right after the views toggle, shown only while the project is a desktop', async () => {
-  const { mod, state, wrapper, desktopTab } = await setup({ tabs: TABS });
-  assert.deepStrictEqual(wrapper.children.map(c => c.id), ['views-toggle', 'project-desktop-tab', 'view-cards-tab', 'tabs-list']);
-  const [icon, glyph, label] = desktopTab().children;
-  assert.strictEqual(icon.textContent, '⊞');
-  assert.strictEqual(glyph.textContent, '⊞');
-  assert.strictEqual(label.textContent, 'Desktop');
-  assert.ok(desktopTab().classList.contains('hidden'), 'Tabs layout: no Desktop tab');
-
+test('nothing is drawn in the tab strip: the ⊞ is the way in, and back', async () => {
+  const { mod, state, wrapper } = await setup({ tabs: TABS });
   mod.setLayout('desktop');
-  mod.dismiss();   // app.js's switchTo()
+  assert.deepStrictEqual(wrapper.children.map(c => c.id), ['views-toggle', 'view-cards-tab', 'tabs-list'], 'the strip is untouched');
+
+  mod.dismiss();   // app.js's switchTo(): an icon or a tab was opened
   assert.ok(!mod.isUp());
-  assert.ok(!desktopTab().classList.contains('hidden'), 'still the layout, so still the way back');
-  assert.ok(!desktopTab().classList.contains('active'));
+  assert.strictEqual(mod.layoutOf(FNCORE), 'desktop', 'still the layout, so the ⊞ stays lit');
   assert.deepStrictEqual(state.strip, [false, true], 'the active tab is marked again');
   assert.strictEqual(timers.size, 0, 'no poll while down');
 
-  desktopTab().listeners.click();
-  assert.ok(mod.isUp(), 'the Desktop tab raises it');
+  mod.setLayout('desktop');   // the ⊞ again
+  assert.ok(mod.isUp(), 'the ⊞ raises it again');
 });
 
 test('the desktop goes down on a tab switch and when the project is left, and comes up on arrival', async () => {
   const { mod, state, pane } = await setup({ tabs: TABS, stored: ['ctx1'] });
   assert.ok(!mod.isUp(), 'init alone does not raise it');
   mod.arrive();
-  assert.ok(mod.isUp(), 'picking a desktop project shows its desktop');
+  assert.ok(mod.isUp(), 'reloading into a desktop project shows its desktop');
 
   state.ctx = OTHER;
   mod.render();
@@ -262,13 +254,50 @@ test('the desktop goes down on a tab switch and when the project is left, and co
 
   state.ctx = FNCORE;
   mod.render();
-  assert.ok(!mod.isUp(), 'coming back without a pick (a jump to one of its tabs) does not raise it');
+  assert.ok(!mod.isUp(), 'coming back without a reload (a jump to one of its tabs) does not raise it');
   mod.arrive();
   assert.ok(mod.isUp());
 
   state.ctx = null;   // Decision mode sets the project aside
   mod.render();
   assert.ok(!mod.isUp());
+});
+
+test('picking the project goes back to its regular view: no desktop, your tab shown', async () => {
+  const { mod, state, pane } = await setup({ tabs: TABS });
+  mod.setLayout('desktop');
+  assert.ok(mod.isUp());
+  const changes = state.layoutChanges;
+  mod.onPicked();
+  assert.ok(!mod.isUp());
+  assert.strictEqual(mod.layoutOf(FNCORE), 'tabs', 'no longer a desktop');
+  assert.deepStrictEqual(JSON.parse(local.get(KEY)), [], 'and remembered as such');
+  assert.ok(pane().classList.contains('hidden'));
+  assert.strictEqual(state.shown, 1, 'the tab you were on is shown, fitted and focused');
+  assert.strictEqual(state.layoutChanges, changes + 1, 'the rail unlights its ⊞');
+
+  // Desktop as the layout but put down (a tab was opened from it): the pick still ends it,
+  // with no tab to re-show because one already is.
+  mod.setLayout('desktop');
+  mod.dismiss();
+  mod.onPicked();
+  assert.strictEqual(mod.layoutOf(FNCORE), 'tabs');
+  assert.strictEqual(state.shown, 1);
+
+  // A project that is not a desktop is left alone.
+  const settled = state.layoutChanges;
+  mod.onPicked();
+  assert.strictEqual(state.layoutChanges, settled);
+});
+
+test('Tabs from the menu, picked from the desktop, shows your tab', async () => {
+  const { mod, state } = await setup({ tabs: TABS });
+  mod.setLayout('desktop');
+  mod.setLayout('tabs');
+  assert.ok(!mod.isUp());
+  assert.strictEqual(state.shown, 1);
+  mod.setLayout('tabs');
+  assert.strictEqual(state.shown, 1, 'nothing to come back from');
 });
 
 test('an arrival before the projects load waits for them — unless a tab is switched to first', async () => {
