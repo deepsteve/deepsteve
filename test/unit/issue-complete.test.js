@@ -315,18 +315,18 @@ test('a conflict is handed back to the agent, and closes nothing', async () => {
   assert.equal(p.status, 'conflict');
   assert.match(p.instruction, /git rebase main/);
   assert.match(p.instruction, /mcp__deepsteve__issue_complete again/,
-    'the retry is this tool again, which closes the issue — merge_worktree does not (yarnstory #627)');
+    'the retry is this tool again, which closes the issue — merge_worktree does not (2026-10-11)');
   assert.match(p.instruction, /Do NOT close this session/);
   assert.deepStrictEqual(armCalls, [], 'an unfinished session must not be armed to close');
   // The merge was aborted, so the target is untouched.
   assert.equal(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), 'from main\n');
 });
 
-// ── the conflict retry closes the issue (yarnstory #627) ─────────────────────
+// ── the conflict retry closes the issue (2026-10-11) ─────────────────────
 //
 // The conflict answer used to name merge_worktree for the retry. That is the bare merge
 // — no commit, no issue close — so an issue session whose first merge conflicted landed
-// with its issue left open: yarnstory #627 on 2026-10-11 got `conflict`, rebased, called
+// with its issue left open: an issue in another project on 2026-10-11 got `conflict`, rebased, called
 // merge_worktree as told, fast-forwarded, and the issue stayed open. This test follows
 // whatever retry the answer names, the way that agent did.
 //
@@ -349,7 +349,7 @@ function withGhStub() {
   };
 }
 
-test('after a conflict and a rebase, the retry the answer names merges AND closes the issue (yarnstory #627)', async () => {
+test('after a conflict and a rebase, the retry the answer names merges AND closes the issue (2026-10-11)', async () => {
   const gh = withGhStub();
   try {
     const { tools, armCalls, repo, wt } = mergeTools({ conflict: true, branch: 'worktree-github-issue-4242' });

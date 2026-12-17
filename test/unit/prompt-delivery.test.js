@@ -417,7 +417,7 @@ test('midTurn: a suggested prompt in the composer is not a draft — no stash, t
 // --- #732: a turn-end delivery never answers a dialog -------------------------
 //
 // The classifier reads a dialog as 'waiting', the same as an empty composer, and a
-// turn-end delivery submitted on 'waiting'. arkfloodfever#16: a GitHub update went into
+// turn-end delivery submitted on 'waiting'. Seen live: a GitHub update went into
 // the plan stage's Begin/Revise question, its Enter chose "Begin" for the person, and the
 // update never reached the agent. These put real dialog captures on the interpreted
 // screen while the classifier's tail reads idle, which is what a live dialog looks like.

@@ -325,7 +325,7 @@ function timeAgo(ms) {
 /**
  * The project picker for + Session. It never guesses: a task whose project is unknown (written
  * before #719 attached a caller, or added in the app) shows "Choose a project…" and the button
- * stays off until the user names one. Defaulting to the first project is how a yarnstory task
+ * stays off until the user names one. Defaulting to the first project is how another project's task
  * got a session in deepsteve-experimental.
  */
 function renderStartDirs(task) {

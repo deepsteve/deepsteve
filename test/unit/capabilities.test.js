@@ -130,7 +130,7 @@ test('resolveSettings fills defaults and reports unknown and mistyped values', (
 
 test('stagger is deterministic and inside the spread', () => {
   assert.strictEqual(stagger('abc', 60), stagger('abc', 60));
-  for (const k of ['a', 'b', 'c', 'mukbang']) { const v = stagger(k, 45); assert.ok(v >= 0 && v < 45); }
+  for (const k of ['a', 'b', 'c', 'delta']) { const v = stagger(k, 45); assert.ok(v >= 0 && v < 45); }
 });
 
 // ------------------------------------------------------------------- products
@@ -138,7 +138,7 @@ test('stagger is deterministic and inside the spread', () => {
 test('detected capabilities merge across a project\'s repos; declared ones win', () => {
   const ios = makeRepo('ios', { 'fastlane/Fastfile': IOS, '.deepsteve/product.json': { capabilities: { focus: 'maintenance' } } });
   const droid = makeRepo('droid', { 'fastlane/Fastfile': ANDROID, '.deepsteve/product.json': { capabilities: { focus: 'active', google_play: false } } });
-  const { caps } = setup([{ id: 'p1', name: 'Mukbang', dirs: [ios, path.join(droid, 'sub-does-not-matter')] }]);
+  const { caps } = setup([{ id: 'p1', name: 'Sample', dirs: [ios, path.join(droid, 'sub-does-not-matter')] }]);
   fs.mkdirSync(path.join(droid, 'sub-does-not-matter'));
   caps.invalidate();
   const [p] = caps.products();
@@ -185,11 +185,11 @@ test('a symlinked product.json is refused', () => {
 });
 
 test('a capability core has never heard of works like any other: declared, then used in a rule', () => {
-  const host = makeRepo('instruments', { 'fastlane/Fastfile': IOS });
-  const guest = makeRepo('clarinet', { 'fastlane/Fastfile': IOS, '.deepsteve/product.json': { capabilities: { ships_inside: 'Instruments' } } });
+  const host = makeRepo('suite', { 'fastlane/Fastfile': IOS });
+  const guest = makeRepo('plugin', { 'fastlane/Fastfile': IOS, '.deepsteve/product.json': { capabilities: { ships_inside: 'Suite' } } });
   const { caps } = setup([
-    { id: 'host', name: 'Instruments', dirs: [host] },
-    { id: 'guest', name: 'Clarinet', dirs: [guest] },
+    { id: 'host', name: 'Suite', dirs: [host] },
+    { id: 'guest', name: 'Plugin', dirs: [guest] },
   ]);
   caps.registerComponent(readComponent());
   const ps = caps.products();
@@ -199,7 +199,7 @@ test('a capability core has never heard of works like any other: declared, then 
   const g = caps.grid();
   assert.strictEqual(cell(g, 'store-archive', 'host').state, 'eligible_off');
   assert.strictEqual(cell(g, 'store-archive', 'guest').state, 'not_applicable');
-  assert.match(cell(g, 'store-archive', 'guest').reason, /has ships_inside \(Instruments\)/);
+  assert.match(cell(g, 'store-archive', 'guest').reason, /has ships_inside \(Suite\)/);
 });
 
 // ------------------------------------------------------------------- grid + reconcile

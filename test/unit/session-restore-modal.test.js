@@ -106,12 +106,12 @@ test('windowRows lists distinct projects, in first-seen order', async () => {
   const { windowRows } = await load();
   const rows = windowRows(data({
     windows: [win('w1', [
-      sess('a', { cwd: '/src/yarnstory' }),
-      sess('b', { cwd: '/src/wrds-flutter' }),
-      sess('c', { cwd: '/src/yarnstory' }),
+      sess('a', { cwd: '/src/my-app' }),
+      sess('b', { cwd: '/src/side-project' }),
+      sess('c', { cwd: '/src/my-app' }),
     ])],
   }));
-  assert.deepStrictEqual(rows[0].projects, ['yarnstory', 'wrds-flutter']);
+  assert.deepStrictEqual(rows[0].projects, ['my-app', 'side-project']);
 });
 
 // --------------------------------------- cwdMissing (#632) at window granularity
@@ -385,8 +385,8 @@ test('describeCloseReason never leaks a raw enum, including one it has never see
 });
 
 // --------------------------------------------------------------- sessionRowTitle
-// The issue's own example: rows titled the same as their project (yarnstory /
-// yarnstory), because the fallback chain ended at the cwd basename that the meta
+// The issue's own example: rows titled the same as their project (my-app /
+// my-app), because the fallback chain ended at the cwd basename that the meta
 // line already shows.
 
 test('sessionRowTitle prefers a real name, then a transcript label, then the worktree', async () => {
@@ -401,9 +401,9 @@ test('sessionRowTitle prefers a real name, then a transcript label, then the wor
 
 test('sessionRowTitle never echoes the project name as the title', async () => {
   const { sessionRowTitle } = await load();
-  const out = sessionRowTitle({ name: null, label: null, worktree: null, cwd: '/src/yarnstory' });
+  const out = sessionRowTitle({ name: null, label: null, worktree: null, cwd: '/src/my-app' });
   assert.strictEqual(out.known, false);
-  assert.notStrictEqual(out.text, 'yarnstory', 'the project is already on the meta line');
+  assert.notStrictEqual(out.text, 'my-app', 'the project is already on the meta line');
   assert.strictEqual(out.text, 'Untitled session');
 });
 

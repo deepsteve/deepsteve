@@ -35,7 +35,7 @@ const EMPTY_COMPOSER = [
 // Idle with the rotating placeholder hint — still an EMPTY composer, even though
 // the row carries text.
 const PLACEHOLDER_COMPOSER = [
-  '  ▘▘ ▝▝  ~/github/wrds-flutter',
+  '  ▘▘ ▝▝  ~/github/side-project',
   '0 tokens',
   RULE,
   '❯ Try "how does main.dart work?"',

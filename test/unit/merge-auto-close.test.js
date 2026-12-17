@@ -296,7 +296,7 @@ test('skills/merge.md still asks for the explicit close', () => {
 
 test('a conflict is retried through merge_session, which closes the issue — never the bare merge', () => {
   // merge_worktree merges and closes no issue, so a retry through it lands the work and
-  // leaves the issue open (yarnstory #627, via issue_complete's identical advice).
+  // leaves the issue open (2026-10-11, via issue_complete's identical advice).
   const bullet = SKILL.split('\n').find((l) => l.includes('**`conflict`**'));
   assert.ok(bullet, 'skills/merge.md must still handle the conflict status');
   assert.match(bullet, /call `mcp__deepsteve__merge_session` again/);

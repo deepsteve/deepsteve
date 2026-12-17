@@ -137,7 +137,7 @@ test('frameLines on an entirely blank buffer is empty', async () => {
 // row decides. It may only ever say 'busy' or 'unknown' — see the module header for
 // why a false 'empty' here would re-open the bug.
 
-const PROMPT = 'michael@mac ~/github/deepsteve % ';
+const PROMPT = 'user@laptop ~/github/deepsteve % ';
 
 test('shell: idle prompt with the caret at the end is unknown, not empty', async () => {
   const { readInputState } = await load();
@@ -242,7 +242,7 @@ test('real xterm: a scrolled-back viewport still reads the live frame', async ()
 
 test('real xterm: the shell caret cases behave as on the fake', async () => {
   const { readInputState } = await load();
-  const PROMPT = 'michael@mac ~/github/deepsteve % ';
+  const PROMPT = 'user@laptop ~/github/deepsteve % ';
   const idle = await realTerm(['$ ls', 'a.js b.js', PROMPT], { cursorRow: 2, cursorCol: PROMPT.length });
   assert.strictEqual(readInputState(idle), 'unknown');
 
@@ -316,7 +316,7 @@ test('real xterm: cells past the width of a narrowed alternate screen are not re
 
 test('real xterm: a shell caret on a narrowed alternate screen ignores the cells past the width', async () => {
   const { readInputState } = await load();
-  const PROMPT = 'michael@mac ~ % ';
+  const PROMPT = 'user@laptop ~ % ';
   const term = await narrowedAltScreen(PROMPT);
   term.write(`\x1b[3;${PROMPT.length + 1}H`);
   await new Promise((r) => term.write('', r));

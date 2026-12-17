@@ -541,7 +541,7 @@ test('the grid goes down on a tab switch, and when its view or project stops bei
   assert.deepStrictEqual(state.strip, [false, true], 'a second dismiss is a no-op');
 
   superview().listeners.click();
-  state.ctx = { id: 'ctx2', name: 'McHoops', dirs: ['/repo/mchoops'] };   // another project, same view slug
+  state.ctx = { id: 'ctx2', name: 'Other', dirs: ['/repo/other'] };   // another project, same view slug
   mod.render();
   assert.ok(!mod.isUp(), 'the grid belongs to the project it was opened in');
 

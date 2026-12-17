@@ -35,7 +35,7 @@ const PERMISSION_TAIL = [
 // Real capture — a brand-new session idle at its prompt (d89befdc). state was
 // wrongly "busy" with seconds_since_output=828 under the old classifier.
 const IDLE_AUTO_MODE_TAIL = [
-  '  ▘▘ ▝▝  ~/github/wrds-flutter',
+  '  ▘▘ ▝▝  ~/github/side-project',
   '0 tokens',
   '────────────────────────────────────────────────────────────',
   '❯ Try "how does main.dart work?"',

@@ -586,7 +586,7 @@ test('#656: an interior newline never submits a fragment on its own', async () =
 // --- #732: a dialog is not an idle composer ---------------------------------
 
 test('#732: a prompt queued while the tab shows a dialog never answers it, and lands once the dialog is gone', async () => {
-  // arkfloodfever#16: the plan stage's question was up, the screen read idle, and a
+  // Seen live: the plan stage's question was up, the screen read idle, and a
   // queued GitHub update was typed into it. Its Enter chose "Begin" for the person and
   // the update never reached the agent. menuOnBoot puts the stub straight into such a
   // dialog, which logs menu-select on the Enter that would answer it.

@@ -761,7 +761,7 @@ function init(context) {
             //
             // The retry is THIS tool again, never merge_worktree. merge_worktree is the bare
             // merge and closes no issue, so naming it here (as this answer did until
-            // yarnstory #627) left every issue whose first merge conflicted landed and still
+            // 2026-10-11) left every issue whose first merge conflicted landed and still
             // open. A second call is safe by construction: after a finished rebase the
             // worktree is clean, so nothing is committed, and the merge, the issue close and
             // the arming run exactly as a first clean call's would. The review gate above

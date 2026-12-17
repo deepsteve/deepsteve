@@ -243,8 +243,8 @@ export function buildArchiveSelection(data, checkedKeys) {
  * A row's title, and whether we actually know one.
  *
  * The old fallback chain ended at the cwd basename, which the meta line already
- * shows — so a session with no name and no transcript rendered as `yarnstory` above
- * `yarnstory`, twice the pixels for one fact. The worktree name is a real
+ * shows — so a session with no name and no transcript rendered as `my-app` above
+ * `my-app`, twice the pixels for one fact. The worktree name is a real
  * identifier and worth preferring; past that, say we don't know.
  */
 export function sessionRowTitle(s) {
