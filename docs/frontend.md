@@ -172,6 +172,39 @@ synchronous flip: their fake DOMs have no media queries. `test/unit/rail-animati
 only suite that stubs it, and so the only one that exercises the animated path. Timing lives in
 four `--ds-context-*` tokens ([docs/themes.md](themes.md)); `0s` opts a theme out.
 
+## Project layouts (`public/js/project-layout.js`)
+
+Every project row in the rail ends in a **⊞** (`.context-row-layout`, after the tab count; the
+collapsed rail hides it, and "All" has none). It opens a menu of the project's layouts: **Tabs**
+(the default: one terminal at a time), **Overview — tall** and **Overview — tiled** (overview
+mode's grid, offered only while overview is enabled in Settings), and **Desktop**. The current
+one is ticked, and the ⊞ is lit (`.on`) while it is anything but Tabs. Picking a layout picks the
+project first, because overview only ever switches the place on screen.
+
+- **Desktop** puts the terminals away. `#project-desktop` sits over `#terminals` (the cards grid's
+  z-index) with one icon per tab on screen in the strip, in strip order, filling columns from the
+  top left. An icon is named with the tab's Summary — its one-liner (`one-liners.js`): Custom
+  Label, else Claude Code's title, else the first prompt — and an agent with none yet, or any
+  other kind of tab, shows its tab name. The glyph says the kind; the tab you were on is ringed;
+  a tab waiting for you carries overview's green dot. Clicking an icon opens its tab.
+- **Up and down work like a view's cards grid.** `#project-desktop-tab`, a tab-shaped "⊞ Desktop"
+  right after `#views-toggle`, shows while the project's layout is Desktop and raises it. While it
+  is up no tab reads as active and the terminal is blurred. `switchTo()` takes it down, and so
+  does leaving the project. It comes up when Desktop is picked, when a project laid out as one is
+  **picked** (context-views calls `cb.onContextPicked` at the end of `selectContext()`), and after
+  a reload's restore. `revealTabContext()` is not a pick, so a new tab or a notification jump into
+  a desktop project lands on that tab. Only one of the cards grid, the task board and the desktop
+  covers the terminals at a time; app.js's shared `setStripActive` keeps a tab from being marked
+  active under whichever is still up.
+- **Which projects are a desktop** is a browser-wide preference: `localStorage`
+  `deepsteve-project-desktop`, a list of project ids. Overview keeps its own per-window, per-place
+  state (#590) and its own browser-wide tall/tiled choice, so the menu reads overview through
+  `isOnFor()` / `preferredLayout()` and switches it with `setOn()`. Overview turned on with its
+  own key (⌘O) calls `onToggled`, which takes a desktop project off Desktop.
+- `project-layout.js` imports neither views module nor `overview-mode.js`; app.js injects them.
+  Tests: `test/unit/project-layout.test.js`, the ⊞ cases at the end of `context-views.test.js`,
+  and the `setOn` cases in `overview-mode.test.js`.
+
 ## Client-side storage
 
 - **Two-tier session storage**: `TabSessions` (sessionStorage) is the authoritative per-tab source that survives page refresh. `SessionStore` (localStorage) is for cross-tab/window coordination (orphan detection, restore modal). **Every mutation of both goes through the single write facade `public/js/session-stores.js` (#385) — `SessionStores.add/remove/rename/reorder` write both stores in one call, so they can't drift; app.js never mutates either store's session list by hand.** `TabSessions` now lives inside that module (unexported), so it can only be written via the facade; reads use `getTabSessions()` / `SessionStore.getWindowSessions()`. The facade owns *dual* writes and *all* `TabSessions` writes (incl. the TabSessions-only `updateId`/`setClaudeSessionId`/`clearTabSessions`/`addTabOnly`); `SessionStore`'s standalone window/pref writes (`addRecentDir`, `touchWindow`, `claimSessions`, dir-picker prefs) have no `TabSessions` twin and stay direct.

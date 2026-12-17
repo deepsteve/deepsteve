@@ -492,6 +492,7 @@ function renderRail() {
   if (!rail || !railVisible()) return;
   rail.innerHTML = '';
   projectRows.clear();
+  layoutButtons.clear();
 
   // Apps (#661) — mods that are a place you work from rather than a tool you visit. Drawn by
   // mod-manager, which owns the manifests and the view slot; it appends nothing when no app is
@@ -708,6 +709,8 @@ function makeRow(id, name, active, ctx) {
     row.appendChild(count);
   }
 
+  if (ctx && cb.layoutMenu) row.appendChild(makeLayoutButton(ctx));
+
   if (ctx) {
     // Real contexts: Edit/Delete via right-click menu (keeps the row to just
     // name + badge so everything aligns), and drag-to-reorder. Click selects.
@@ -731,6 +734,60 @@ function makeRow(id, name, active, ctx) {
     showRowMenu(e.clientX, e.clientY, ctx);
   });
   return row;
+}
+
+// ------------------------------------------------------------- layout button (⊞)
+
+// Every project row's ⊞, keyed by context id, so a layout change can repaint them without
+// re-rendering the rail (the same reason projectRows exists).
+const layoutButtons = new Map();
+
+/**
+ * The ⊞ at the right of a project's row: how the project's tabs are laid out (Tabs, the two
+ * overview grids, Desktop). The layouts are project-layout.js's, injected as cb.layoutMenu /
+ * cb.pickLayout / cb.layoutOf; this module only draws the button and its menu. Lit while the
+ * project has a layout other than Tabs.
+ */
+function makeLayoutButton(ctx) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'context-row-layout';
+  btn.textContent = '⊞';
+  btn.title = 'Choose a layout';
+  btn.setAttribute('aria-label', `Layout for ${ctx.name}`);
+  btn.classList.toggle('on', (cb.layoutOf?.(ctx) || 'tabs') !== 'tabs');
+  layoutButtons.set(ctx.id, btn);
+  // Not a press on the row: no select on release, and no drag.
+  btn.addEventListener('mousedown', (e) => e.stopPropagation());
+  btn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const r = btn.getBoundingClientRect();
+    showLayoutMenu(r.left, r.bottom + 2, ctx);
+  });
+  return btn;
+}
+
+/** Re-derive which ⊞ buttons are lit — a layout was picked, or overview was switched by its key. */
+export function paintLayoutButtons() {
+  for (const [id, btn] of layoutButtons) {
+    const ctx = contexts.find(c => c.id === id);
+    btn.classList.toggle('on', !!ctx && (cb.layoutOf?.(ctx) || 'tabs') !== 'tabs');
+  }
+}
+
+/** The ⊞ menu. Picking a layout picks the project too: a layout is shown where you are. */
+function showLayoutMenu(x, y, ctx) {
+  hideRowMenu();
+  const menu = document.createElement('div');
+  menu.className = 'context-menu context-row-menu context-layout-menu';
+  for (const item of cb.layoutMenu(ctx)) {
+    addRowMenuItem(menu, `${item.current ? '✓ ' : '   '}${item.label}`, () => {
+      selectContext(ctx.id);
+      cb.pickLayout?.(ctx, item.id);
+    });
+  }
+  presentRowMenu(menu, x, y);
 }
 
 // -------------------------------------------------------- row right-click menu
@@ -1231,6 +1288,10 @@ function selectContext(id) {
   ModManager.leaveForProject();
   collapseArchivedOnPick(id);
   applyContext(id, { picked: true });
+  // Last, after the filter has settled and any snap-switch is done: a project laid out as a
+  // desktop shows it when you arrive (project-layout.js). Never from revealTabContext() — a
+  // jump into the project lands on the tab it was sent to.
+  cb.onContextPicked?.(id);
 }
 
 // Auto-collapse (the Archived header's right-click toggle, default on): picking a live project,

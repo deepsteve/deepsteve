@@ -360,6 +360,7 @@ function exit(targetId) {
   const wasShown = !!shownContext;
   if (activeContexts.delete(key)) saveActiveContexts();
   hideGrid();
+  callbacks.onToggled?.();
 
   if (!wasShown) return;
   const switchId = targetId || callbacks.getActiveTabId?.();
@@ -485,6 +486,38 @@ export function toggle() {
   // Nothing to tile (empty context) — don't leave the flag set on a grid that
   // never appeared, or the next context switch would "restore" a phantom.
   if (!shownContext && activeContexts.delete(key)) saveActiveContexts();
+  // A project laid out as a desktop is laid out as a grid now (project-layout.js).
+  if (shownContext) callbacks.onToggled?.();
+}
+
+/**
+ * Overview on or off for the active place, from the projects rail's layout menu
+ * (project-layout.js). On takes the layout to show it in, and switches an open grid
+ * to it; off is the × button's exit.
+ */
+export function setOn(on, layout) {
+  if (!enabled) return;
+  if (!on) {
+    if (shownContext || activeContexts.has(contextKey())) exit(null);
+    return;
+  }
+  if (layout === 'tall' || layout === 'tiled') localStorage.setItem(LAYOUT_KEY, layout);
+  if (!shownContext) toggle();
+  else if (layout && layout !== currentLayout) cycleLayout();
+}
+
+/** Is overview on for this place — a key as callbacks.getActiveContextId gives it, null for All? */
+export function isOnFor(key) {
+  return activeContexts.has(key || ALL_KEY);
+}
+
+/** The layout a grid shows in: the open grid's, else the one the next grid opens in. */
+export function preferredLayout() {
+  return shownContext ? currentLayout : (localStorage.getItem(LAYOUT_KEY) || defaultLayout);
+}
+
+export function isEnabled() {
+  return enabled;
 }
 
 export function updateFocus(activeId) {

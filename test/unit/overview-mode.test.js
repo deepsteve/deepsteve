@@ -128,7 +128,7 @@ let importCount = 0;
 // Two contexts, each with its own tabs. getOrderedTabIds returns only the ACTIVE
 // context's tabs, mirroring app.js's getVisibleTabIds (which drops
 // .context-hidden tabs).
-async function setup({ freshStorage = true } = {}) {
+async function setup({ freshStorage = true, extraCb = {} } = {}) {
   if (freshStorage) sessionMap.clear();
   localMap.clear();
   byId.clear();
@@ -187,6 +187,7 @@ async function setup({ freshStorage = true } = {}) {
       }
     },
     restoreTerminals: (dims) => { state.restoreCalls.push([...dims.entries()]); },
+    ...extraCb,
   });
 
   // Switch context the way app.js does: flip the id, then let applyFilter's
@@ -427,4 +428,46 @@ test('a tab working on a task shows it as a chip ahead of its one-liner', async 
   mod.refreshLabels();
   assert.strictEqual(chip('a1'), null, 'a deleted task is not drawn');
   assert.strictEqual(label('a1').textContent, 'Release notes for 1.8', 'and the bar is the one-liner alone');
+});
+
+// ----------------------------------------------- the projects rail's layout menu (project-layout.js)
+
+test('setOn switches the active place on in a layout, re-lays an open grid, and off like the ×', async () => {
+  let toggled = 0;
+  const { mod, state, terminals, addTab, switchContext } = await setup({ extraCb: { onToggled: () => toggled++ } });
+  addTab('ctxa', 'a1', 200, 50);
+  addTab('ctxa', 'a2', 200, 50);
+  addTab('ctxb', 'b1', 200, 50);
+  switchContext('ctxa');
+  assert.strictEqual(mod.preferredLayout(), 'tall', 'the default, before any grid');
+
+  mod.setOn(true, 'tiled');
+  assert.strictEqual(mod.isOverviewActive(), true);
+  assert.ok(terminals.classList.contains('overview-tiled'), 'opened in the layout asked for');
+  assert.strictEqual(localMap.get('deepsteve-overview-layout'), 'tiled', 'kept as the browser-wide choice');
+  assert.strictEqual(mod.isOnFor('ctxa'), true);
+  assert.strictEqual(mod.isOnFor('ctxb'), false);
+  assert.strictEqual(toggled, 1, 'the rail hears that the layout changed');
+
+  mod.setOn(true, 'tall');
+  assert.ok(terminals.classList.contains('overview-tall'), 'an open grid is re-laid, not reopened');
+  assert.strictEqual(mod.preferredLayout(), 'tall');
+  assert.strictEqual(toggled, 1);
+
+  mod.setOn(false);
+  assert.strictEqual(mod.isOverviewActive(), false);
+  assert.strictEqual(mod.isOnFor('ctxa'), false);
+  assert.deepStrictEqual(state.switchCalls, ['a1'], 'the active tab is opened, as the × does');
+  assert.strictEqual(toggled, 2);
+  mod.setOn(false);
+  assert.strictEqual(toggled, 2, 'off when already off is a no-op');
+});
+
+test('isOnFor(null) asks about All', async () => {
+  const { mod, addTab, switchContext } = await setup();
+  addTab('__all__', 'x1', 200, 50);
+  switchContext(null);
+  mod.toggle();
+  assert.strictEqual(mod.isOnFor(null), true);
+  assert.strictEqual(mod.isEnabled(), true);
 });

@@ -1657,3 +1657,75 @@ test('picking All out of a view whose last tab closed → the remembered tab (#7
   mod.applyFilter({ picked: true });
   assert.strictEqual(state.activeTabId, 't1');
 });
+
+// ------------------------------------------------------------- layout button (⊞)
+
+// The ⊞ at the right of a project row: drawn by this module, its layouts injected (app.js wires
+// project-layout.js). Every project row has one; All does not.
+const layoutCb = (log, layouts = {}) => ({
+  layoutMenu: (ctx) => [
+    { id: 'tabs', label: 'Tabs', current: (layouts[ctx.id] || 'tabs') === 'tabs' },
+    { id: 'desktop', label: 'Desktop', current: layouts[ctx.id] === 'desktop' },
+  ],
+  layoutOf: (ctx) => layouts[ctx.id] || 'tabs',
+  pickLayout: (ctx, id) => { log.push(['pick', ctx.id, id]); layouts[ctx.id] = id; },
+  onContextPicked: (id) => log.push(['picked', id]),
+});
+const layoutButtonOf = (row) => row.children.find(c => c.className.split(' ').includes('context-row-layout'));
+// Literals, not CTX_A/CTX_B: archiveContext() earlier in this file mutates CTX_B in place.
+const layoutContexts = () => [{ id: 'ctxa', name: 'Alpha', dirs: ['/repo/a'] }, { id: 'ctxb', name: 'Beta', dirs: ['/repo/b'] }];
+
+test('every project row ends in a ⊞ layout button, lit while its layout is not Tabs; All has none', async () => {
+  const log = [];
+  const { toggle, rail } = await setup({ contexts: layoutContexts(), tabs: { t1: '/repo/a' }, extraCb: layoutCb(log, { ctxb: 'desktop' }) });
+  toggle.listeners.click();
+  const [all, alpha, beta] = railChildren(rail, 'context-list')[0].children;
+  assert.strictEqual(layoutButtonOf(all), undefined, 'All is not a project');
+  const a = layoutButtonOf(alpha);
+  assert.strictEqual(a.textContent, '⊞');
+  assert.strictEqual(alpha.children[alpha.children.length - 1], a, 'at the right, after the count');
+  assert.strictEqual(a.title, 'Choose a layout');
+  assert.ok(!a.classList.contains('on'), 'Tabs is the default, so unlit');
+  assert.ok(layoutButtonOf(beta).classList.contains('on'), 'a desktop project is lit');
+});
+
+test('the ⊞ menu lists the layouts with the current one ticked; a pick selects the project, then the layout', async () => {
+  const log = [];
+  const { mod, toggle, rail } = await setup({ contexts: layoutContexts(), extraCb: layoutCb(log) });
+  toggle.listeners.click();
+  const beta = railChildren(rail, 'context-list')[0].children[2];
+  const btn = layoutButtonOf(beta);
+  let stopped = 0;
+  btn.listeners.mousedown({ stopPropagation: () => stopped++ });
+  assert.strictEqual(stopped, 1, 'a press on ⊞ is not a press on the row: no select, no drag');
+  btn.listeners.click({ stopPropagation: () => {} });
+  const menu = createdEls.filter(el => el.className.includes('context-layout-menu')).pop();
+  assert.deepStrictEqual(menu.children.map(i => i.textContent), ['✓ Tabs', '   Desktop']);
+
+  menu.children[1].onclick();
+  assert.strictEqual(mod.getActiveContextId(), 'ctxb');
+  assert.deepStrictEqual(log, [['picked', 'ctxb'], ['pick', 'ctxb', 'desktop']], 'selected first, so the layout is switched where you are');
+
+  // paintLayoutButtons() relights without a re-render.
+  const fresh = layoutButtonOf(railChildren(rail, 'context-list')[0].children[2]);
+  assert.ok(!fresh.classList.contains('on'), 'drawn before the pick landed');
+  mod.paintLayoutButtons();
+  assert.ok(fresh.classList.contains('on'));
+});
+
+test('a pick says so after the filter settles; a reveal into the project does not', async () => {
+  const log = [];
+  const { mod, openNewTab } = await setup({ contexts: layoutContexts(), tabs: { t1: '/repo/a' }, extraCb: layoutCb(log) });
+  mod.setActiveContext('ctxa');
+  assert.deepStrictEqual(log, [['picked', 'ctxa']]);
+  openNewTab('t2', '/repo/b');             // switches to Beta by revealing, not by a pick
+  assert.strictEqual(mod.getActiveContextId(), 'ctxb');
+  assert.deepStrictEqual(log, [['picked', 'ctxa']], 'a jump lands on the tab it was sent to');
+});
+
+test('without layout callbacks no ⊞ is drawn', async () => {
+  const { toggle, rail } = await setup({ contexts: [CTX_A] });
+  toggle.listeners.click();
+  const alpha = railChildren(rail, 'context-list')[0].children[1];
+  assert.strictEqual(layoutButtonOf(alpha), undefined);
+});

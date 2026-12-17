@@ -38,10 +38,10 @@ import { init as initTimecardPresence, setEnabled as setTimecardPresenceEnabled 
 import { init as initProgressBar, start as progressStart, done as progressDone } from './progress-bar.js';
 import { tabAwayTarget } from './tab-away.js';
 import { init as initHashCommands, beforeSend as hashCommandsBeforeSend, setWaitingForInput as setHashCommandsWaiting, setEnabled as setHashCommandsEnabled, dismiss as dismissHashCommands } from './hash-commands.js';
-import { init as initOverviewMode, setEnabled as setOverviewModeEnabled, setShortcut as setOverviewModeShortcut, setDefaultLayout as setOverviewDefaultLayout, toggle as toggleOverviewMode, isOverviewActive, getLayout as getOverviewLayout, updateFocus as updateOverviewFocus, onTabsReordered as onOverviewTabsReordered, syncToContext as syncOverviewToContext, tiledIds as overviewTiledIds, refreshLabels as refreshOverviewLabels } from './overview-mode.js';
+import { init as initOverviewMode, setEnabled as setOverviewModeEnabled, setShortcut as setOverviewModeShortcut, setDefaultLayout as setOverviewDefaultLayout, toggle as toggleOverviewMode, isOverviewActive, getLayout as getOverviewLayout, updateFocus as updateOverviewFocus, onTabsReordered as onOverviewTabsReordered, syncToContext as syncOverviewToContext, tiledIds as overviewTiledIds, refreshLabels as refreshOverviewLabels, setOn as setOverviewOn, isOnFor as isOverviewOnFor, preferredLayout as overviewPreferredLayout, isEnabled as isOverviewEnabled } from './overview-mode.js';
 import { init as initTerminalSearch, attachSearchAddon, closeIfOpen as closeTerminalSearch } from './terminal-search.js';
 import * as SessionHistory from './session-history.js';
-import { init as initContextViews, refreshProjectAgentRows, setEnabled as setContextViewsEnabled, applyFilter as refreshContextFilter, requestNewTabInContext, resolveContextRepo, newTabCwd, chooseContextDir, setContexts as applyServerContexts, setActiveContext as setActiveContextFromPanel, getActiveContextId, getActiveContextInfo, orderRecentDirsByContext, activeContextIsEmpty, noteActiveTab, revealTabContext, showToast, setRailSuppressed, setRailQuiet, paintProjectRows, paintNewMarks as paintRailNewMarks, contextsForCwd } from './context-views.js';
+import { init as initContextViews, refreshProjectAgentRows, paintLayoutButtons, setEnabled as setContextViewsEnabled, applyFilter as refreshContextFilter, requestNewTabInContext, resolveContextRepo, newTabCwd, chooseContextDir, setContexts as applyServerContexts, setActiveContext as setActiveContextFromPanel, getActiveContextId, getActiveContextInfo, orderRecentDirsByContext, activeContextIsEmpty, noteActiveTab, revealTabContext, showToast, setRailSuppressed, setRailQuiet, paintProjectRows, paintNewMarks as paintRailNewMarks, contextsForCwd } from './context-views.js';
 import * as ProjectMods from './project-mods.js';
 import * as ProjectViews from './project-views.js';
 import * as ViewFooter from './view-footer.js';
@@ -49,6 +49,7 @@ import * as ViewHeader from './view-header.js';
 import * as TabSlot from './tab-slot.js';
 import * as ViewCards from './view-cards.js';
 import * as ViewTasks from './view-tasks.js';
+import * as ProjectLayout from './project-layout.js';
 import { createOneLiners } from './one-liners.js';
 import * as DecisionMode from './decision-mode.js';
 import * as InlineDecisions from './inline-decisions.js';
@@ -455,6 +456,14 @@ const getAllTabIds = () =>
   [...document.querySelectorAll('#tabs-list .tab')].map(t => t.id.replace('tab-', ''));
 const getVisibleTabIds = () =>
   [...document.querySelectorAll('#tabs-list .tab:not(.context-hidden):not(.decision-hidden)')].map(t => t.id.replace('tab-', ''));
+
+// Overview is per PLACE (#590), and a project view is a place of its own (#726): the grid of
+// Marketing's tabs is not the grid of All's. The All view keeps the bare project id; null is All.
+const overviewPlaceKey = (ctx) => {
+  if (!ctx) return null;
+  const view = ProjectViews.viewKey(ctx);
+  return view ? `${ctx.id}#${view}` : ctx.id;
+};
 
 // --- Recent sessions (issue #533): a server-side ring buffer of the last N
 // session configs, restorable from any browser/window/tab. See renderEmptyStateRecent
@@ -2373,6 +2382,7 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
         ViewHeader.onCustomLabel(msg.id, msg.customLabel);   // set or cleared in some window
         ViewTasks.onCustomLabel(msg.id, msg.customLabel);    // …and a lone tab's card is titled with it
         tileLabels.onCustomLabel(msg.id, msg.customLabel);   // …and so is its overview tile
+        ProjectLayout.onCustomLabel(msg.id, msg.customLabel); // …and its desktop icon
       } else if (msg.type === 'session-tasks') {
         tileLabels.onSessionTasks(msg.tasks);   // a tab said which task it is on, or the task changed
       } else if (msg.type === 'agent-chat') {
@@ -3491,7 +3501,7 @@ function renderViewRows() {
  */
 function tabAwayFromAutonomous(id) {
   if (ModManager.isModViewVisible() || isOverviewActive() || ViewCards.isUp() || ViewTasks.isUp()
-    || DecisionMode.isDecisionModeActive()) return;
+    || ProjectLayout.isUp() || DecisionMode.isDecisionModeActive()) return;
   const onScreen = (x) => {
     const el = document.getElementById('tab-' + x);
     return !!el && !el.classList.contains('context-hidden') && !el.classList.contains('decision-hidden');
@@ -3501,10 +3511,11 @@ function tabAwayFromAutonomous(id) {
 }
 
 function switchTo(id) {
-  // A view's cards grid or task board covers the terminals; any tab switched to is what you
-  // look at next.
+  // A view's cards grid or task board, or a project's desktop, covers the terminals; any tab
+  // switched to is what you look at next.
   ViewCards.dismiss();
   ViewTasks.dismiss();
+  ProjectLayout.dismiss();
   // If mod view is active, delegate to ModManager to show terminal with back button
   if (ModManager.isModViewVisible()) {
     ModManager.showTerminalForSession(id);
@@ -5772,12 +5783,19 @@ async function init() {
     // hook that settles the filter re-derives the strip buttons and opens the pinned
     // ones. Deliberately not the rail rows: renderRail() pulls those itself, and
     // calling render() from inside applyFilter would re-enter it.
-    onContextViewApplied: () => { syncOverviewToContext(); refreshTabArrows(); ProjectMods.render(); ProjectViews.render(); TabSlot.render(); ViewCards.render(); ViewTasks.render(); renderViewRows(); },
+    onContextViewApplied: () => { syncOverviewToContext(); refreshTabArrows(); ProjectMods.render(); ProjectViews.render(); TabSlot.render(); ViewCards.render(); ViewTasks.render(); ProjectLayout.render(); renderViewRows(); },
     // Project views (#726) narrow the selected project to one view's tabs. The filter, the
     // per-view last-tab memory and the reveal-on-focus all ask project-views.js.
     tabInView: (id, ctx) => ProjectViews.tabInView(id, ctx),
     viewKey: (ctx) => ProjectViews.viewKey(ctx),
     revealTabView: (id, ctx) => ProjectViews.revealTabView(id, ctx),
+    // Each project row's ⊞: how its tabs are laid out (project-layout.js). The menu selects the
+    // project before pickLayout, so the layout is switched where you are.
+    layoutMenu: (ctx) => ProjectLayout.menuFor(ctx),
+    layoutOf: (ctx) => ProjectLayout.layoutOf(ctx),
+    pickLayout: (ctx, layout) => ProjectLayout.setLayout(layout),
+    // A pick, never a reveal: a project laid out as a desktop shows it when you arrive.
+    onContextPicked: () => ProjectLayout.arrive(),
   });
 
   // Project Mods (#618). Everything about the active view arrives through these, so
@@ -5882,14 +5900,18 @@ async function init() {
     const el = TabManager.getTab(id);
     return s && el && !el.classList.contains('context-hidden') && tabKind(s) === 'agent' && ProjectViews.isMember(id, view);
   }).map(id => ({ id, name: sessions.get(id).name || getDefaultTabName(sessions.get(id).cwd || ''), current: id === activeId }));
+  // Three things can cover the terminals — a view's cards grid or task board, and a project's
+  // desktop — and one coming down while another goes up must not mark a tab active under it.
+  const coverUp = () => ViewCards.isUp() || ViewTasks.isUp() || ProjectLayout.isUp();
+  const setStripActive = (on) => TabManager.setActive(on && !coverUp() ? activeId : null);
   ViewCards.init({
     getActiveContext: superviewContext,
     cardsFor: (ctx) => ProjectViews.cardsFor(ctx),
     cardTabs: viewAgentTabs,
     openTab: (id) => onTabStripClick(id),
-    setStripActive: (on) => TabManager.setActive(on ? activeId : null),
+    setStripActive,
     // The view rows describe the tab you are looking at, and with the grid up that is none.
-    onUpChanged: () => renderViewRows(),
+    onUpChanged: () => { if (ViewCards.isUp()) ProjectLayout.dismiss(); renderViewRows(); },
   });
   ViewTasks.init({
     getActiveContext: superviewContext,
@@ -5898,16 +5920,38 @@ async function init() {
     // A task's tab in this window but outside the view is not "in another window".
     hasTab: (id) => sessions.has(id),
     openTab: (id) => onTabStripClick(id),
-    setStripActive: (on) => TabManager.setActive(on ? activeId : null),
-    onUpChanged: () => renderViewRows(),
+    setStripActive,
+    onUpChanged: () => { if (ViewTasks.isUp()) ProjectLayout.dismiss(); renderViewRows(); },
     showToast: (text) => showToast(text),
+  });
+  // A project's layout (the ⊞ on its rail row): Tabs, overview's two grids, or a desktop of
+  // icons. Overview is per place, and a project view is a place of its own, so the grid a
+  // project is laid out in is the one for the view it has selected.
+  ProjectLayout.init({
+    getActiveContext: () => (DecisionMode.isDecisionModeActive() ? null : superviewContext()),
+    // Every tab on screen in the strip, in its order — the filter and the selected view decide.
+    desktopTabs: () => getVisibleTabIds().filter(id => sessions.has(id)).map((id) => {
+      const s = sessions.get(id);
+      return { id, name: s.name || getDefaultTabName(s.cwd || ''), kind: tabKind(s), waiting: !!s.waitingForInput, current: id === activeId };
+    }),
+    overview: {
+      enabled: () => isOverviewEnabled(),
+      isOn: (ctx) => isOverviewOnFor(overviewPlaceKey(ctx)),
+      layout: () => overviewPreferredLayout(),
+      set: (on, layout) => setOverviewOn(on, layout),
+    },
+    openTab: (id) => onTabStripClick(id),
+    setStripActive,
+    beforeShow: () => { ViewCards.dismiss(); ViewTasks.dismiss(); },
+    onUpChanged: () => renderViewRows(),
+    onLayoutChanged: () => paintLayoutButtons(),
   });
   // View rows: the footer under the monitor and the header on top of the terminal, for a tab in
   // a view that names one. Both describe the tab you are looking at, so they share the answer to
   // which tab that is.
   const viewRowHooks = {
     getActiveTabId: () => activeId,
-    isViewSlotUp: () => ModManager.isModViewVisible() || ViewCards.isUp() || ViewTasks.isUp(),
+    isViewSlotUp: () => ModManager.isModViewVisible() || ViewCards.isUp() || ViewTasks.isUp() || ProjectLayout.isUp(),
     // The same two classes getVisibleTabIds() skips: the project/view filter and Decision mode.
     isTabHidden: (id) => {
       const el = document.getElementById('tab-' + id);
@@ -5962,6 +6006,7 @@ async function init() {
         ViewHeader.onCustomLabel(msg.id, msg.customLabel);
         ViewTasks.onCustomLabel(msg.id, msg.customLabel);
         tileLabels.onCustomLabel(msg.id, msg.customLabel);
+        ProjectLayout.onCustomLabel(msg.id, msg.customLabel);
       }
       if (msg.type === 'session-tasks') tileLabels.onSessionTasks(msg.tasks);
       if (msg.type === 'recent-sessions') {
@@ -6203,14 +6248,14 @@ async function init() {
     // part of a context switch, where focusTab's revealTabContext would bounce
     // the view back to the context being left (#590).
     activateTab: switchTo,
-    // Overview is per PLACE (#590), and a project view is a place of its own (#726): the
-    // grid of Marketing's tabs is not the grid of All's. The All view keeps the bare id.
+    // Per place: see overviewPlaceKey.
     getActiveContextId: () => {
       const id = getActiveContextId();
       const info = getActiveContextInfo();
-      const view = id && info ? ProjectViews.viewKey({ id, ...info }) : '';
-      return view ? `${id}#${view}` : id;
+      return id && info ? overviewPlaceKey({ id, ...info }) : id;
     },
+    // Switched on by its own key or off by its ×: the project's layout changed with it.
+    onToggled: () => { if (isOverviewActive()) ProjectLayout.onOverviewOn(); paintLayoutButtons(); },
     fitTerminals: (ids) => {
       for (const id of ids) {
         const s = sessions.get(id);
@@ -6480,6 +6525,10 @@ async function init() {
   setInterval(() => {
     SessionStore.touchWindow(windowId);
   }, 60000);
+
+  // A reload arrives at its project like a pick does: one laid out as a desktop shows it, once
+  // the restore has chosen the active tab (its final focusTab would take the desktop down).
+  startupRestore.then(() => ProjectLayout.arrive(), () => {});
 
   const RESTORE_SETTLE_DEADLINE_MS = 15000;
   await Promise.race([
