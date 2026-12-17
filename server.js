@@ -3490,7 +3490,9 @@ function setWaiting(e, id, waiting, via, extra = {}) {
 // While on, the tab is drawn dimmed: the agent is working and needs nothing from anyone.
 // It ends on the agent's next working→waiting edge, in setWaiting above. An agent that
 // closes itself takes the tab with it, and one that stops instead is waiting for you.
-// In memory only, like `asking`.
+// The flag is in serializeShellEntry, so a restart keeps it: tmux reattach spreads it back
+// from state.json, and the WS restore reads it unless the record is a tombstone. `autonomousAt`
+// is not saved (see autonomousWorkedSince).
 function setAutonomous(e, id, on) {
   if (!!e.autonomous === on) return;
   e.autonomous = on;
@@ -3503,7 +3505,11 @@ function setAutonomous(e, id, on) {
 // Only a stop after some work counts. When the prompt is typed into an idle composer,
 // a waiting edge can land before the turn's first spinner frame, and that edge is not
 // the agent stopping. An agent whose screen we don't classify has no spinner to wait for.
+// A session restored autonomous has no `autonomousAt`, and any edge counts for it: its prompt
+// was typed before the restart, and an agent that stopped while the daemon was down shows no
+// spinner after it. Waiting for one would leave a waiting tab dimmed, or hidden by a view.
 function autonomousWorkedSince(e) {
+  if (e.autonomousAt == null) return true;
   if (!getAgentConfig(e.agentType).screenMarkers) return true;
   return (e.lastSpinnerTime || 0) > e.autonomousAt;
 }
@@ -4291,7 +4297,7 @@ let stateFrozen = false;  // Set during shutdown to prevent onExit handlers from
 // reads it off the live entry or the closed record to see that a question was overtaken, so it
 // has to outlive both a restart and the session closing.
 function serializeShellEntry(entry) {
-  return { cwd: entry.cwd, claudeSessionId: entry.claudeSessionId, agentType: entry.agentType || 'claude', codexHomeId: entry.codexHomeId || null, configDir: entry.configDir || null, engineType: entry.engineType || 'node-pty', worktree: entry.worktree || null, name: entry.name || null, planMode: !!entry.planMode, model: entry.model || null, effort: entry.effort || null, allowedTools: Array.isArray(entry.allowedTools) && entry.allowedTools.length ? entry.allowedTools : null, forkParent: entry.forkParent || null, lastActivity: entry.lastActivity || null, createdAt: entry.createdAt || null, windowId: entry.windowId || null, scheduled: !!entry.scheduled, scheduledTaskId: entry.scheduledTaskId || null, autopilot: !!entry.autopilot, resumedWorktree: entry.resumedWorktree || null, pipeline: entry.pipeline || null, resultItemId: entry.resultItemId || null, resultApprovedAt: entry.resultApprovedAt || null, mergeBlock: entry.mergeBlock || null, lastHumanInputAt: entry.lastHumanInputAt || null, issue: entry.issue || null, projectAgent: entry.projectAgent || null, slot: entry.slot || null, customLabel: entry.customLabel || null, task: entry.task || null };
+  return { cwd: entry.cwd, claudeSessionId: entry.claudeSessionId, agentType: entry.agentType || 'claude', codexHomeId: entry.codexHomeId || null, configDir: entry.configDir || null, engineType: entry.engineType || 'node-pty', worktree: entry.worktree || null, name: entry.name || null, planMode: !!entry.planMode, model: entry.model || null, effort: entry.effort || null, allowedTools: Array.isArray(entry.allowedTools) && entry.allowedTools.length ? entry.allowedTools : null, forkParent: entry.forkParent || null, lastActivity: entry.lastActivity || null, createdAt: entry.createdAt || null, windowId: entry.windowId || null, scheduled: !!entry.scheduled, scheduledTaskId: entry.scheduledTaskId || null, autopilot: !!entry.autopilot, resumedWorktree: entry.resumedWorktree || null, pipeline: entry.pipeline || null, resultItemId: entry.resultItemId || null, resultApprovedAt: entry.resultApprovedAt || null, mergeBlock: entry.mergeBlock || null, lastHumanInputAt: entry.lastHumanInputAt || null, issue: entry.issue || null, projectAgent: entry.projectAgent || null, slot: entry.slot || null, customLabel: entry.customLabel || null, task: entry.task || null, autonomous: !!entry.autonomous };
 }
 
 // #561: a session record is never hard-deleted by any runtime path. Every close
@@ -9161,7 +9167,7 @@ function handleWsConnection(ws, req) {
       }
       sessionEngine = spawnedEngine;
       restoredEngineType = spawnedEngine === tmuxEngine ? 'tmux' : 'node-pty';
-      shells.set(id, { clients: new Set(), cwd, claudeSessionId, agentType: savedAgentType, codexHomeId, configDir: restored.configDir || null, engine: sessionEngine, engineType: restoredEngineType, worktree: savedWorktree, name: restoredName, planMode: savedPlanMode, model: restored.model || null, effort: restored.effort || null, allowedTools: restored.allowedTools || null, forkParent: restored.forkParent || null, restored: true, scheduled: !!restored.scheduled, scheduledTaskId: restored.scheduledTaskId || null, autopilot: !!restored.autopilot, resumedWorktree: restored.resumedWorktree || null, pipeline: restorePipelineSnapshot(restored.pipeline), resultItemId: restored.resultItemId || null, resultApprovedAt: restored.resultApprovedAt || null, mergeBlock: restored.mergeBlock || null, lastHumanInputAt: restored.lastHumanInputAt || null, issue: restoreIssueStamp(restored.issue), projectAgent: restoreProjectAgent(restored.projectAgent), slot: restoreSlot(restored.slot, id), customLabel: restored.customLabel || null, task: restoreTaskRef(restored.task), waitingForInput: false, lastActivity: Date.now(), createdAt: restored.createdAt || Date.now(), windowId: restoredWindowId });
+      shells.set(id, { clients: new Set(), cwd, claudeSessionId, agentType: savedAgentType, codexHomeId, configDir: restored.configDir || null, engine: sessionEngine, engineType: restoredEngineType, worktree: savedWorktree, name: restoredName, planMode: savedPlanMode, model: restored.model || null, effort: restored.effort || null, allowedTools: restored.allowedTools || null, forkParent: restored.forkParent || null, restored: true, scheduled: !!restored.scheduled, scheduledTaskId: restored.scheduledTaskId || null, autopilot: !!restored.autopilot, resumedWorktree: restored.resumedWorktree || null, pipeline: restorePipelineSnapshot(restored.pipeline), resultItemId: restored.resultItemId || null, resultApprovedAt: restored.resultApprovedAt || null, mergeBlock: restored.mergeBlock || null, lastHumanInputAt: restored.lastHumanInputAt || null, issue: restoreIssueStamp(restored.issue), projectAgent: restoreProjectAgent(restored.projectAgent), slot: restoreSlot(restored.slot, id), customLabel: restored.customLabel || null, task: restoreTaskRef(restored.task), autonomous: !restored.closed && !!restored.autonomous, waitingForInput: false, lastActivity: Date.now(), createdAt: restored.createdAt || Date.now(), windowId: restoredWindowId });
       wireShellOutput(id, initialCols, initialRows);
       recordRecentSession(id);  // bump recency on same-browser reconnect + cross-browser restore
       if (agentConfig.supportsSessionWatch) watchClaudeSessionDir(id);

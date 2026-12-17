@@ -799,3 +799,49 @@ test('autonomous: typed again, it goes off at once and tells the agent to stay o
   assert.deepStrictEqual(h.submits.map((x) => x.text), [AUTONOMOUS_TEXT, AUTONOMOUS_OFF_TEXT, AUTONOMOUS_TEXT]);
   assert.deepStrictEqual(autonomy(h), [true, false, true]);
 });
+
+// --- autonomous over a restart -----------------------------------------------
+//
+// The flag is in serializeShellEntry. tmux reattach spreads the record back as it is, and the
+// WS restore hand-lists it. Neither brings back `autonomousAt`: the prompt was typed before the
+// restart, so the first stop after it counts whether or not a spinner frame was seen.
+
+test('autonomous: serialized, and read back on the WS restore unless the record is a tombstone', () => {
+  const code = sourceBetween('function serializeShellEntry', 'function tombstoneSession');
+  const context = {};
+  vm.runInNewContext(`${code}
+result = [serializeShellEntry({ cwd: '/repo', autonomous: true, autonomousAt: 5 }), serializeShellEntry({ cwd: '/repo' })];`, context);
+  const [on, off] = context.result;
+  assert.strictEqual(on.autonomous, true);
+  assert.strictEqual(on.autonomousAt, undefined, 'autonomousAt stays in memory');
+  assert.strictEqual(off.autonomous, false);
+  assert.ok(serverSource.includes('autonomous: !restored.closed && !!restored.autonomous'),
+    'the WS restore shells.set must carry autonomous, and not for a resurrected tombstone');
+});
+
+test('autonomous: restored, an agent that stopped while the daemon was down is undimmed at once', () => {
+  const h = makeHarness({ waitingForInput: false, screen: 'unknown' });
+  h.entry.loading = false;
+  h.entry.autonomous = true;   // as reattach spreads it back from state.json: no autonomousAt
+  h.setScreen('waiting');      // no spinner frame since the restart
+  h.sweep();
+  assert.strictEqual(h.entry.waitingForInput, true);
+  assert.deepStrictEqual(autonomy(h), [false]);
+  assert.strictEqual(h.entry.autonomous, false);
+});
+
+test('autonomous: restored, an agent still working stays dimmed until it stops', () => {
+  const h = makeHarness({ waitingForInput: false, screen: 'unknown' });
+  h.entry.loading = false;
+  h.entry.autonomous = true;
+  h.setScreen('working');
+  h.sweep();
+  assert.deepStrictEqual(autonomy(h), []);
+  assert.strictEqual(h.entry.autonomous, true);
+
+  h.advance(5000);
+  h.entry.scrollback = [TAIL_IDLE];
+  h.sweep();
+  assert.strictEqual(h.entry.waitingForInput, true);
+  assert.deepStrictEqual(autonomy(h), [false]);
+});

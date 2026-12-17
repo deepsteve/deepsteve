@@ -211,8 +211,13 @@ Three rules:
 off at once on a session that has it, and sends "Don't close your deepsteve session when done
 after all." mid-turn: the agent was told to close itself, and would still do it.
 
-In memory only, like `asking`, and carried on the reconnect payload so a reload keeps the dim.
-`list_sessions` rows carry it as `autonomous`.
+**It survives a restart.** `autonomous` is in `serializeShellEntry`. tmux reattach spreads it back
+from state.json, and the WS restore reads it unless the record is a tombstone, so a closed tab
+brought back from the restore modal is not dimmed. `autonomousAt` is not saved: a restored session
+has none, and `autonomousWorkedSince()` then lets the first stop count without a spinner frame. The
+prompt was typed before the restart, and an agent that stopped while the daemon was down never
+shows one, so waiting for it would leave a waiting tab dimmed or hidden. The reconnect payload
+carries the flag, so a reload keeps the dim. `list_sessions` rows carry it as `autonomous`.
 
 In the browser it is more than a dim:
 - **The tab you are on is left.** When it turns autonomous, `tabAwayFromAutonomous()` (app.js)
