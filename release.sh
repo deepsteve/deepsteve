@@ -57,11 +57,11 @@ fi
 # and upgrades that copy to on every reinstall. Each SHA256 is the `node-v<ver>-<os>-<arch>.tar.gz`
 # line of https://nodejs.org/dist/v<ver>/SHASUMS256.txt. test/unit/installer-node.test.js fails
 # if this version is one node-advisories.js lists as affected.
-NODE_VERSION="22.23.4"
-NODE_SHA256_ARM64="c9e1dbc748b33ed2d14f42445191ecaf14c56259c7a9a26d0042c49ec2b66428"
-NODE_SHA256_X64="efcc2b0db6f94bf53eddb038fe2b370277a042bd29e4f19b8f8e23598795b819"
-NODE_SHA256_LINUX_ARM64="f7a1e486dbc8b286847815b477d4fb5e9fb963ed4489c3e1588853d685f589f9"
-NODE_SHA256_LINUX_X64="b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406"
+NODE_VERSION="22.24.0"
+NODE_SHA256_ARM64="3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b"
+NODE_SHA256_X64="c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741"
+NODE_SHA256_LINUX_ARM64="c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85"
+NODE_SHA256_LINUX_X64="041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463"
 
 OUT="install.sh"
 

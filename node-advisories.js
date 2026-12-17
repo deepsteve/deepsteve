@@ -24,6 +24,10 @@
 //   - newer than every line listed: branched after the fix, so not affected.
 // To record a new advisory, append an entry. To record a late backport, add its line.
 //
+// `introduced` (optional) is the first release that has the hole, named as in OSV's
+// introduced/fixed pair. Anything older is not affected, so a hole that only a newer line
+// carries does not read as "end-of-life, never fixed" on the older lines it never reached.
+//
 // `blocksProxy: true` marks a hole that bytes chosen by a remote server can reach. /api/proxy is
 // the route that hands arbitrary internet responses to Node, so it refuses to fetch while such
 // an advisory applies (proxy.js). Leave it off for a hole the proxy cannot reach: refusing then
@@ -37,6 +41,17 @@ const NODE_ADVISORIES = [
     // Node's fetch decodes a `Content-Encoding: br` body even when the request asked for
     // identity, so a proxied page — or any hop of its redirect chain — reaches the decoder.
     blocksProxy: true,
+  },
+  {
+    id: 'CVE-2026-143945',
+    title: 'JSON.parse() memory corruption on malformed nested input, can lead to remote code execution',
+    url: 'https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability',
+    // V8 14.6 (Node 26) only. 22 and 24 ship an older V8 without the affected code. The
+    // 27.0.0 alphas up to 27.0.0-alpha.0.3.0 are affected too, but a pre-release suffix is
+    // ignored, so line 27 reads as "newer than every patched line".
+    introduced: '26.0.0',
+    fixed: { 26: '26.15.1' },
+    // No blocksProxy: proxy.js streams the upstream body to the browser and never parses it.
   },
 ];
 
@@ -73,6 +88,7 @@ function affectingAdvisories(version, advisories = NODE_ADVISORIES) {
       id: adv.id, title: adv.title, url: adv.url, blocksProxy: adv.blocksProxy === true,
       running: running.join('.'), line,
     };
+    if (adv.introduced && compareVersions(running, parseNodeVersion(adv.introduced)) < 0) continue;
     const ownFix = adv.fixed[line];
     if (ownFix) {
       if (compareVersions(running, parseNodeVersion(ownFix)) >= 0) continue;

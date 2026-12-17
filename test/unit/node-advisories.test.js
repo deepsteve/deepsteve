@@ -85,9 +85,32 @@ test('the warning names the CVE, the running version and what to upgrade to', ()
 });
 
 test('an unreadable or clean version yields no warning and never throws', () => {
-  for (const version of ['', 'banana', null, undefined, '22.23.4', '26.12.1']) {
+  for (const version of ['', 'banana', null, undefined, '22.23.4', '26.15.1']) {
     assert.deepStrictEqual(nodeVersionWarnings(version), [], `expected no warning for ${JSON.stringify(version)}`);
   }
+});
+
+test('the JSON.parse CVE flags only 26.x before 26.15.1 and never the lines it did not reach', () => {
+  const JSON_CVE = 'CVE-2026-143945';
+  const hit = v => affectingAdvisories(v).find(h => h.id === JSON_CVE);
+  for (const version of ['26.0.0', '26.12.1', '26.15.0']) {
+    const h = hit(version);
+    assert.ok(h, `${version} should be affected`);
+    assert.strictEqual(h.fixedIn, '26.15.1');
+    assert.deepStrictEqual(h.upgradeTo, ['26.15.1']);
+    assert.strictEqual(h.blocksProxy, false, 'the proxy never parses an upstream body');
+  }
+  for (const version of ['18.20.8', '20.20.2', '22.23.4', '22.24.0', '24.24.0', '25.9.0', '26.15.1', '26.16.0', '27.0.0-alpha.0.4.0']) {
+    assert.strictEqual(hit(version), undefined, `${version} should not be affected`);
+  }
+});
+
+test('introduced exempts releases older than the hole, even on a line it never patched', () => {
+  const adv = [{ id: 'CVE-2026-2', title: 't', url: 'https://nodejs.org/x', introduced: '24.22.0', fixed: { 24: '24.23.0', 26: '26.9.0' } }];
+  assert.deepStrictEqual(affectingAdvisories('22.24.0', adv), [], 'a line before the hole is not end-of-life-affected');
+  assert.deepStrictEqual(affectingAdvisories('24.21.9', adv), [], 'a release before the hole on a patched line');
+  assert.strictEqual(affectingAdvisories('24.22.0', adv)[0].fixedIn, '24.23.0');
+  assert.deepStrictEqual(affectingAdvisories('25.9.0', adv)[0].upgradeTo, ['26.9.0'], 'an EOL line after the hole is still told to move');
 });
 
 test('every advisory entry is well-formed', () => {
@@ -95,6 +118,9 @@ test('every advisory entry is well-formed', () => {
     assert.match(adv.id, /^CVE-\d{4}-\d{4,}$/);
     assert.ok(adv.title, `${adv.id} needs a title`);
     assert.ok(adv.url.startsWith('https://nodejs.org/'), `${adv.id} should cite nodejs.org`);
+    if (adv.introduced !== undefined) {
+      assert.ok(parseNodeVersion(adv.introduced), `${adv.id}: introduced ${adv.introduced} is not a version`);
+    }
     const lines = Object.keys(adv.fixed);
     assert.ok(lines.length > 0, `${adv.id} lists no patched line`);
     for (const line of lines) {
