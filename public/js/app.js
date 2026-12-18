@@ -61,6 +61,7 @@ import { openNewWindow, isFreshRequest } from './new-window.js';
 import { init as initTimelapse, setEnabled as setTimelapseEnabled, setIntervalMinutes as setTimelapseInterval } from './timelapse.js';
 import { createPipelineEditor } from './pipeline-editor.js';
 import { mountClaudeLoginsSettings } from './claude-logins.js';
+import { frameLines } from './composer-caret.js';
 
 // Configuration
 let maxIssueTitleLength = 25;
@@ -340,6 +341,7 @@ function applySettings(settings) {
   if (settings.overviewDefaultLayout !== undefined) {
     setOverviewDefaultLayout(settings.overviewDefaultLayout);
   }
+  ProjectLayout.setOptions({ status: settings.desktopStatus, peek: settings.desktopPeek });
   if (settings.contextViewsEnabled !== undefined) {
     setContextViewsEnabled(settings.contextViewsEnabled);
     // applyFilter() returns early with Projects off, so the views chrome needs its own pass.
@@ -2188,7 +2190,7 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
           if (msg.waitingForInput || msg.asking) {
             const sess = sessions.get(msg.id);
             if (sess) {
-              if (msg.waitingForInput) sess.waitingForInput = true;
+              if (msg.waitingForInput) { sess.waitingForInput = true; sess.waitingSince = msg.waitingSince || null; }
               sess.asking = msg.asking || null;
               TabManager.updateAsking(msg.id, sess.asking);
               updateTitle();
@@ -2318,6 +2320,7 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
         if (entry) {
           const [sid, s] = entry;
           s.waitingForInput = msg.waiting;
+          s.waitingSince = msg.waiting ? (msg.since || Date.now()) : null;
           // The daemon decides what is asking; a decision tab keeps it on while the agent works.
           s.asking = msg.asking || null;
           TabManager.updateAsking(sid, s.asking);
@@ -5933,7 +5936,7 @@ async function init() {
     // Every tab on screen in the strip, in its order — the filter and the selected view decide.
     desktopTabs: () => getVisibleTabIds().filter(id => sessions.has(id)).map((id) => {
       const s = sessions.get(id);
-      return { id, name: s.name || getDefaultTabName(s.cwd || ''), kind: tabKind(s), waiting: !!s.waitingForInput, current: id === activeId, autonomous: !!s.autonomous };
+      return { id, name: s.name || getDefaultTabName(s.cwd || ''), kind: tabKind(s), waiting: !!s.waitingForInput, asking: s.asking || null, waitingSince: s.waitingSince || null, current: id === activeId, autonomous: !!s.autonomous };
     }),
     overview: {
       enabled: () => isOverviewEnabled(),
@@ -5957,7 +5960,19 @@ async function init() {
     desktopMenu: (x, y) => TabManager.showBarMenu(x, y, [
       { label: 'New agent', onClick: () => quickNewSession() },
       { label: 'New terminal', onClick: () => quickNewSession({ agentType: 'terminal' }) },
+      { label: 'Show Desktop Layout Options', onClick: () => ProjectLayout.showOptions() },
     ]),
+    // A peek at an icon: the bottom of its terminal's screen. Only a tab with a terminal has one.
+    peekScreen: (id) => {
+      const term = sessions.get(id)?.term;
+      return term ? frameLines(term, ProjectLayout.PEEK_LINES) : null;
+    },
+    // The options dialog saves as you tick; the settings broadcast brings it back to every window.
+    saveOptions: (body) => fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).catch(() => { /* this window already shows the choice; the next settings message re-seeds */ }),
     onLayoutChanged: () => paintLayoutButtons(),
   });
   // View rows: the footer under the monitor and the header on top of the terminal, for a tab in

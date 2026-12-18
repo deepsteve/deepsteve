@@ -44,6 +44,13 @@ function fakeElement(tag = 'div') {
     replaceChildren: (...kids) => { children = []; for (const k of kids) el.appendChild(k); },
     setAttribute: (k, v) => { el.attrs[k] = String(v); },
     blur: () => { el.blurred = true; },
+    focus: () => { el.focused = true; },
+    remove: () => {
+      if (!el.parent || !el.parent.children) return;
+      const i = el.parent.children.indexOf(el);
+      if (i !== -1) el.parent.children.splice(i, 1);
+      el.parent = null;
+    },
   };
   Object.defineProperty(el, 'className', {
     get: () => [...classes].join(' '),
@@ -63,6 +70,7 @@ globalThis.document = {
   getElementById: (id) => byId.get(id) || null,
   createElement: (tag) => fakeElement(tag),
   activeElement: null,
+  body: root,
 };
 const local = new Map();
 globalThis.localStorage = {
@@ -111,6 +119,7 @@ async function setup({ ctx = FNCORE, tabs = [], answers = {}, stored = null, ove
   const state = {
     ctx, tabs, answers, overviewOn, overviewLayout: 'tall', overviewEnabled,
     fetches: [], opened: [], strip: [], overview: [], before: 0, layoutChanges: 0, shown: 0, menus: [],
+    screens: {}, saved: [],
   };
   globalThis.fetch = async (url) => {
     state.fetches.push(url);
@@ -140,6 +149,8 @@ async function setup({ ctx = FNCORE, tabs = [], answers = {}, stored = null, ove
     onLayoutChanged: () => state.layoutChanges++,
     iconMenu: (id, x, y) => state.menus.push(['icon', id, x, y]),
     desktopMenu: (x, y) => state.menus.push(['desktop', x, y]),
+    peekScreen: (id) => state.screens[id] || null,
+    saveOptions: (body) => state.saved.push(body),
   });
   const pane = () => terminals.children.find(c => c.id === 'project-desktop');
   const icons = () => (pane().children[0] ? pane().children[0].children : []);
@@ -431,4 +442,138 @@ test("customLabelOf is the Custom Label the icon shows, for its Rename to start 
   mod.onCustomLabel('a1', 'Ship it');   // the ping after a save
   assert.strictEqual(mod.customLabelOf('a1'), 'Ship it');
   assert.strictEqual(names()[0], 'Ship it', 'and the icon is renamed');
+});
+
+// ------------------------------------------------------------------ status, peek, options
+
+const key = (k) => ({ key: k, preventDefault() { this.prevented = true; }, stopPropagation() {} });
+const statusLine = (iconEl) => iconEl.children.find(c => c.className.split(' ').includes('desktop-icon-status')) || null;
+const peekOf = (pane) => pane().children.find(c => c.className === 'desktop-peek') || null;
+
+test('statusOf: what an agent is doing, in the tab strip\'s words, with how long it has waited', async () => {
+  const { mod } = await setup();
+  const now = 10 * 3600 * 1000;
+  assert.strictEqual(mod.statusOf({ kind: 'agent', waiting: false }, now), 'Working');
+  assert.strictEqual(mod.statusOf({ kind: 'agent', waiting: true, waitingSince: now - 30 * 1000 }, now), 'Waiting', 'under a minute says no time');
+  assert.strictEqual(mod.statusOf({ kind: 'agent', waiting: true, waitingSince: now - 20 * 60000 }, now), 'Waiting · 20m');
+  assert.strictEqual(mod.statusOf({ kind: 'agent', waiting: true, waitingSince: now - 3 * 3600000, asking: { kind: 'question', text: 'Which?' } }, now), 'Asking · 3h');
+  assert.strictEqual(mod.statusOf({ kind: 'agent', waiting: true, waitingSince: now - 50 * 3600000, asking: { kind: 'permission' } }, now), 'Needs permission · 2d');
+  assert.strictEqual(mod.statusOf({ kind: 'agent', waiting: true }, now), 'Waiting', 'no stamp from an older daemon: no time');
+  assert.strictEqual(mod.statusOf({ kind: 'terminal', waiting: true }, now), '', 'only an agent has a status');
+  assert.strictEqual(mod.statusOf({ kind: 'display-tab' }, now), '');
+});
+
+test('the status line is under each agent\'s name by default, and the setting takes it away', async () => {
+  const tabs = [
+    { id: 'a1', name: 'claude', kind: 'agent' },
+    { id: 'a2', name: 'fix', kind: 'agent', waiting: true, waitingSince: Date.now() - 20 * 60000 },
+    { id: 't1', name: 'zsh', kind: 'terminal' },
+  ];
+  const { mod, pane, icons } = await setup({ tabs, stored: ['ctx1'] });
+  mod.arrive();
+  assert.ok(pane().classList.contains('with-status'));
+  assert.deepStrictEqual(icons().map(i => statusLine(i)?.textContent || null), ['Working', 'Waiting · 20m', null]);
+  assert.ok(statusLine(icons()[1]).classList.contains('waiting'), 'a waiting status is marked');
+
+  mod.setOptions({ status: false });
+  assert.ok(!pane().classList.contains('with-status'));
+  assert.deepStrictEqual(icons().map(i => statusLine(i)), [null, null, null]);
+  mod.setOptions({});   // a settings message without the field leaves it as it was
+  assert.strictEqual(mod.optionsOf().status, false);
+});
+
+test('the poll moves the waits on', async () => {
+  const tabs = [{ id: 'a2', name: 'fix', kind: 'agent', waiting: true, waitingSince: Date.now() - 4 * 60000 }];
+  const { mod, icons } = await setup({ tabs, stored: ['ctx1'] });
+  mod.arrive();
+  assert.strictEqual(statusLine(icons()[0]).textContent, 'Waiting · 4m');
+  tabs[0].waitingSince -= 2 * 60000;
+  for (const t of timers) t.fn();
+  assert.strictEqual(statusLine(icons()[0]).textContent, 'Waiting · 6m');
+});
+
+test('Space on an icon peeks at its screen, and again puts it away; a tab with no terminal has none', async () => {
+  const { mod, state, pane, icons } = await setup({ tabs: TABS, stored: ['ctx1'] });
+  state.screens.a1 = ['> fix the login', '', '● Done.   ', '', '', ''];
+  mod.arrive();
+  const a1 = icons()[0];
+  const ev = key(' ');
+  a1.listeners.keydown(ev);
+  assert.ok(ev.prevented, 'Space does not press the button');
+  assert.strictEqual(peekOf(pane)?.textContent, '> fix the login\n\n● Done.', 'trailing blanks trimmed');
+
+  state.screens.a1 = ['> fix the login', '● Done. Merged.'];
+  const refresh = [...timers].at(-1);
+  refresh.fn();
+  assert.strictEqual(peekOf(pane).textContent, '> fix the login\n● Done. Merged.', 'it keeps up with the screen');
+
+  a1.listeners.keydown(key(' '));
+  assert.strictEqual(peekOf(pane), null);
+
+  const d1 = icons()[3];   // a display tab: no terminal to peek at
+  d1.listeners.keydown(key(' '));
+  assert.strictEqual(peekOf(pane), null);
+});
+
+test('hovering an icon peeks after a moment; leaving, opening a tab or the setting puts it away', async () => {
+  const { mod, state, pane, icons } = await setup({ tabs: TABS, stored: ['ctx1'] });
+  state.screens.a1 = ['claude screen'];
+  state.screens.t1 = ['$ ls'];
+  mod.arrive();
+  icons()[0].listeners.mouseenter();
+  assert.strictEqual(peekOf(pane), null, 'not at once: a pointer passing over is not a peek');
+  icons()[0].listeners.mouseleave();
+  await new Promise(r => setTimeout(r, 450));
+  assert.strictEqual(peekOf(pane), null, 'left before the moment was up');
+
+  icons()[1].listeners.mouseenter();
+  await new Promise(r => setTimeout(r, 450));
+  assert.strictEqual(peekOf(pane)?.textContent, '$ ls');
+  icons()[1].listeners.mouseleave();
+  assert.strictEqual(peekOf(pane), null);
+
+  icons()[1].listeners.keydown(key(' '));
+  assert.ok(peekOf(pane));
+  mod.dismiss();
+  assert.strictEqual(peekOf(pane), null, 'the desktop going down takes it with it');
+
+  mod.setLayout('desktop');
+  mod.setOptions({ peek: false });
+  icons()[1].listeners.keydown(key(' '));
+  icons()[1].listeners.mouseenter();
+  await new Promise(r => setTimeout(r, 450));
+  assert.strictEqual(peekOf(pane), null, 'peek switched off');
+});
+
+test('Show Desktop Layout Options: two ticks that save as you tick them, and Done', async () => {
+  const { mod, state, pane, icons } = await setup({ tabs: TABS, stored: ['ctx1'] });
+  mod.arrive();
+  mod.showOptions();
+  const overlay = root.children.find(c => c.className.includes('desktop-options'));
+  assert.ok(overlay, 'the dialog is up');
+  const modal = overlay.children[0];
+  assert.strictEqual(modal.children[0].textContent, 'Desktop Layout Options');
+  const rows = modal.children.filter(c => c.tag === 'label');
+  assert.deepStrictEqual(rows.map(r => r.children[1].textContent), [
+    'Show what each agent is doing under its name',
+    "Peek at a tab's screen when you hover its icon, or press Space on it",
+  ]);
+  const [statusBox, peekBox] = rows.map(r => r.children[0]);
+  assert.deepStrictEqual([statusBox.checked, peekBox.checked], [true, true], 'both default on');
+
+  statusBox.checked = false;
+  statusBox.listeners.change();
+  assert.deepStrictEqual(state.saved, [{ desktopStatus: false }]);
+  assert.strictEqual(statusLine(icons()[0]), null, 'applied at once, before the broadcast');
+  assert.ok(!pane().classList.contains('with-status'));
+
+  peekBox.checked = false;
+  peekBox.listeners.change();
+  assert.deepStrictEqual(state.saved.at(-1), { desktopPeek: false });
+  assert.deepStrictEqual(mod.optionsOf(), { status: false, peek: false });
+
+  const done = modal.children.at(-1).children[0];
+  assert.strictEqual(done.textContent, 'Done');
+  done.listeners.click();
+  assert.ok(!root.children.includes(overlay), 'Done closes it');
 });

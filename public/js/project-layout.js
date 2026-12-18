@@ -17,6 +17,13 @@
  * (localStorage `deepsteve-project-desktop`) is only for a reload, which never takes it down:
  * once the reload has restored the tabs, arrive() raises it again.
  *
+ * Two extras, each a setting that defaults on, switched in the dialog the empty desktop's
+ * right-click menu opens ("Show Desktop Layout Options"):
+ *   - Status (desktopStatus): under an agent's name, what it is doing — Working, Waiting,
+ *     Asking or Needs permission, with how long it has waited.
+ *   - Peek (desktopPeek): hovering an icon, or Space on a focused one, shows the bottom of its
+ *     terminal's screen without opening the tab. Only a tab with a terminal has one.
+ *
  * It works like a view's cards grid (view-cards.js), with the ⊞ as its only way in, and out: a
  * press while it shows goes back to the tabs. There is no button for it in the tab strip.
  * #project-desktop sits over #terminals. While it is up no real tab reads as active and the
@@ -32,6 +39,9 @@ import { createOneLiners, oneLiner } from './one-liners.js';
 
 const DESKTOP_KEY = nsKey('deepsteve-project-desktop');  // localStorage: [contextId] laid out as a desktop
 const POLL_MS = 5000;
+const PEEK_DELAY_MS = 400;     // a pointer passing over an icon is not a peek
+const PEEK_REFRESH_MS = 1000;  // the screen keeps moving while you look
+export const PEEK_LINES = 30;  // the bottom of the screen: where an agent's latest turn and its prompt are
 
 /** Every layout, in menu order. The overview ones are offered only while overview mode is on. */
 export const LAYOUTS = [
@@ -52,6 +62,12 @@ let upFor = null;           // the project id it was raised for
 let pendingArrival = false; // arrive() came before the projects did
 let pollTimer = null;
 let paneSig = null;
+let options = { status: true, peek: true };  // desktopStatus, desktopPeek — the server's say
+let peekEl = null;
+let peekId = null;
+let peekTimer = null;
+let peekRefresh = null;
+let optionsEl = null;
 const facts = createOneLiners({ onChange: () => render() });
 
 export const isUp = () => up;
@@ -210,15 +226,23 @@ function setUp(on) {
     // No real tab is the one you are looking at, and none may take your keys.
     cb.setStripActive?.(false);
     document.activeElement?.blur?.();
-    if (!pollTimer) pollTimer = setInterval(wantFacts, POLL_MS);
+    if (!pollTimer) pollTimer = setInterval(tick, POLL_MS);
   } else {
     // Down is the end of it: the project is back on its tabs, and comes back to them.
     if (upFor && desktops.delete(upFor)) saveDesktops();
     upFor = null;
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    hidePeek();
+    closeOptions();
     cb.setStripActive?.(true);
   }
   cb.onUpChanged?.();
+}
+
+/** The poll: Summaries, and the status lines' "· 20m" moving on. */
+function tick() {
+  wantFacts();
+  if (options.status) render();
 }
 
 /** Ask about the agents on the desktop: only an agent keeps a transcript to read a Summary from. */
@@ -244,6 +268,8 @@ function ensurePane() {
     if (iconEl) cb.iconMenu?.(iconEl.dataset.id, e.clientX, e.clientY);
     else cb.desktopMenu?.(e.clientX, e.clientY);
   });
+  // A peek is drawn where its icon was; once the icons move under it, it is put away.
+  paneEl.addEventListener('scroll', () => hidePeek());
   host.appendChild(paneEl);
   paneSig = null;
   return paneEl;
@@ -269,6 +295,28 @@ function iconName(t) {
   return empty ? t.name : text;
 }
 
+/** "20m", "3h", "2d": how long a wait has gone on, and '' under a minute. */
+export function waitedFor(ms) {
+  const m = Math.floor(Math.max(0, ms) / 60000);
+  if (m < 1) return '';
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+}
+
+/**
+ * What an agent is doing, for the line under its name: '' for any other tab. The words are the
+ * tab strip's (tab-manager.js updateAsking): waiting with a dialog up is Asking, or Needs
+ * permission; waiting without one is Waiting.
+ */
+export function statusOf(t, now = Date.now()) {
+  if (t.kind !== 'agent') return '';
+  if (!t.waiting) return 'Working';
+  const what = t.asking ? (t.asking.kind === 'permission' ? 'Needs permission' : 'Asking') : 'Waiting';
+  const long = t.waitingSince ? waitedFor(now - t.waitingSince) : '';
+  return long ? `${what} · ${long}` : what;
+}
+
 function icon(t) {
   const el = document.createElement('button');
   el.className = `desktop-icon kind-${t.kind || 'other'}` + (t.current ? ' current' : '') + (t.waiting ? ' waiting' : '')
@@ -286,7 +334,25 @@ function icon(t) {
   label.className = 'desktop-icon-label';
   label.textContent = iconName(t);
   el.append(tile, label);
+  const status = options.status ? statusOf(t) : '';
+  if (status) {
+    const line = document.createElement('span');
+    line.className = 'desktop-icon-status' + (t.waiting ? ' waiting' : '');
+    line.textContent = status;
+    el.appendChild(line);
+  }
   el.addEventListener('click', () => cb.openTab?.(t.id));
+  el.addEventListener('mouseenter', () => schedulePeek(t.id));
+  el.addEventListener('mouseleave', () => { if (peekTimer || peekId === t.id) hidePeek(); });
+  el.addEventListener('blur', () => { if (peekId === t.id && !el.matches?.(':hover')) hidePeek(); });
+  // Space peeks instead of pressing the button. Both halves: a button is pressed on keyup.
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && peekId) { e.preventDefault(); hidePeek(); return; }
+    if (e.key !== ' ') return;
+    e.preventDefault();
+    if (peekId === t.id) hidePeek(); else showPeek(t.id);
+  });
+  el.addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); });
   return el;
 }
 
@@ -297,14 +363,166 @@ function renderPane(ctx, tabs) {
   const showing = !!tabs && tabs.length > 0;
   pane.classList.toggle('hidden', !showing);
   if (!showing) { paneSig = null; return; }
-  const sig = JSON.stringify([ctx.id, tabs.map(t => [t.id, t.name, t.kind, !!t.current, !!t.waiting, !!t.autonomous, iconName(t)])]);
+  const now = Date.now();
+  const sig = JSON.stringify([ctx.id, options.status, options.peek,
+    tabs.map(t => [t.id, t.name, t.kind, !!t.current, !!t.waiting, !!t.autonomous, iconName(t), options.status ? statusOf(t, now) : ''])]);
   if (sig === paneSig) return;
   paneSig = sig;
   pane.setAttribute('aria-label', `${ctx.name} desktop`);
+  pane.classList.toggle('with-status', options.status);
   const grid = document.createElement('div');
   grid.className = 'desktop-icons';
   for (const t of tabs) grid.appendChild(icon(t));
-  pane.replaceChildren(grid);
+  // A peek that is open stays open over the new icons, and follows its own.
+  pane.replaceChildren(grid, ...(peekEl ? [peekEl] : []));
+  if (peekId && !tabs.some(t => t.id === peekId)) hidePeek();
+}
+
+// ------------------------------------------------------------------------------------ peek
+
+function schedulePeek(id) {
+  if (!options.peek) return;
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => { peekTimer = null; showPeek(id); }, PEEK_DELAY_MS);
+}
+
+/** Show the bottom of `id`'s screen by its icon, and keep it current while it is open. */
+function showPeek(id) {
+  clearTimeout(peekTimer);
+  peekTimer = null;
+  if (!up || !options.peek || !paneEl) return;
+  const lines = cb.peekScreen?.(id);
+  if (!lines) { hidePeek(); return; }
+  if (!peekEl) {
+    peekEl = document.createElement('pre');
+    peekEl.className = 'desktop-peek';
+    peekEl.setAttribute('aria-hidden', 'true');
+    paneEl.appendChild(peekEl);
+  }
+  peekId = id;
+  drawPeek(lines);
+  if (!peekRefresh) peekRefresh = setInterval(refreshPeek, PEEK_REFRESH_MS);
+}
+
+function refreshPeek() {
+  if (!peekId) return;
+  const lines = cb.peekScreen?.(peekId);
+  if (!lines) { hidePeek(); return; }
+  drawPeek(lines);
+}
+
+function drawPeek(lines) {
+  const text = lines.join('\n').replace(/\s+$/, '');
+  peekEl.textContent = text || ' ';
+  placePeek();
+}
+
+/** Under its icon, or over it when there is more room there; inside the desktop either way. */
+function placePeek() {
+  const iconEl = [...(paneEl.querySelectorAll?.('.desktop-icon') || [])].find(el => el.dataset.id === peekId);
+  if (!iconEl || !paneEl.getBoundingClientRect) return;
+  const p = paneEl.getBoundingClientRect();
+  const r = iconEl.getBoundingClientRect();
+  const w = peekEl.offsetWidth;
+  const h = peekEl.offsetHeight;
+  const gap = 4;
+  const margin = 8;
+  let x = r.left - p.left + paneEl.scrollLeft;
+  x = Math.max(paneEl.scrollLeft + margin, Math.min(x, paneEl.scrollLeft + paneEl.clientWidth - w - margin));
+  let y = r.bottom - p.top + paneEl.scrollTop + gap;
+  const roomBelow = p.bottom - r.bottom - gap - margin;
+  const roomAbove = r.top - p.top - gap - margin;
+  if (h > roomBelow && roomAbove > roomBelow) y = Math.max(paneEl.scrollTop + margin, r.top - p.top + paneEl.scrollTop - gap - h);
+  peekEl.style.left = `${x}px`;
+  peekEl.style.top = `${y}px`;
+}
+
+function hidePeek() {
+  clearTimeout(peekTimer);
+  peekTimer = null;
+  if (peekRefresh) { clearInterval(peekRefresh); peekRefresh = null; }
+  peekId = null;
+  peekEl?.remove?.();
+  peekEl = null;
+}
+
+// --------------------------------------------------------------------------------- options
+
+/**
+ * The settings, as the server last said (app.js's applySettings, on load and on every change).
+ * A field that is not a boolean is left as it was: a settings message may carry neither.
+ */
+export function setOptions({ status, peek } = {}) {
+  const was = JSON.stringify(options);
+  if (typeof status === 'boolean') options.status = status;
+  if (typeof peek === 'boolean') options.peek = peek;
+  if (!options.peek) hidePeek();
+  if (optionsEl) syncOptions();
+  if (JSON.stringify(options) !== was && up) render();
+}
+
+export const optionsOf = () => ({ ...options });
+
+const OPTION_ROWS = [
+  { key: 'status', setting: 'desktopStatus', label: 'Show what each agent is doing under its name' },
+  { key: 'peek', setting: 'desktopPeek', label: "Peek at a tab's screen when you hover its icon, or press Space on it" },
+];
+
+/** The dialog the empty desktop's right-click menu opens. A tick saves at once. */
+export function showOptions() {
+  if (optionsEl) return;
+  hidePeek();
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay desktop-options';
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-label', 'Desktop Layout Options');
+  const h = document.createElement('h2');
+  h.textContent = 'Desktop Layout Options';
+  modal.appendChild(h);
+  for (const row of OPTION_ROWS) {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = options[row.key];
+    box.dataset.option = row.key;
+    box.addEventListener('change', () => {
+      setOptions({ [row.key]: box.checked });
+      cb.saveOptions?.({ [row.setting]: box.checked });
+    });
+    const text = document.createElement('span');
+    text.textContent = row.label;
+    label.append(box, text);
+    modal.appendChild(label);
+  }
+  const buttons = document.createElement('div');
+  buttons.className = 'modal-buttons';
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.className = 'btn-primary';
+  done.textContent = 'Done';
+  done.addEventListener('click', () => closeOptions());
+  buttons.appendChild(done);
+  modal.appendChild(buttons);
+  overlay.appendChild(modal);
+  // A click on the dimmed backdrop closes it, as does Escape.
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeOptions(); });
+  overlay.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeOptions(); }
+  });
+  document.body.appendChild(overlay);
+  optionsEl = overlay;
+  done.focus?.();
+}
+
+function syncOptions() {
+  for (const box of optionsEl.querySelectorAll?.('input[data-option]') || []) box.checked = options[box.dataset.option];
+}
+
+function closeOptions() {
+  optionsEl?.remove?.();
+  optionsEl = null;
 }
 
 export function init(callbacks) {
