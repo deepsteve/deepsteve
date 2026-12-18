@@ -538,13 +538,10 @@ test('a finished turn is announced as waiting, not asking, one settle after the 
   const h = makeHarness({ waitingForInput: false, screen: 'waiting' });
   h.entry.composerLines = COMPOSER.EMPTY_COMPOSER;
   h.sweep();
-  const edgeAt = h.now;
   assert.strictEqual(h.entry.waitingForInput, true, 'the flag itself flips at once');
   assert.deepStrictEqual(h.broadcasts, [], 'the announcement waits for the screen to settle');
   assert.ok(await h.step());
-  assert.ok(h.now > edgeAt, 'announced later than the edge');
-  // `since` is the edge, not the announcement: the desktop's "Waiting · 20m" counts from it.
-  assert.deepStrictEqual(h.broadcasts, [{ type: 'state', waiting: true, asking: null, since: edgeAt }]);
+  assert.deepStrictEqual(h.broadcasts, [{ type: 'state', waiting: true, asking: null }]);
 });
 
 test('a dialog is announced as asking, with its question', async () => {
@@ -642,7 +639,7 @@ test('an agent that ends its turn waiting on a decision is announced as asking, 
   h.entry.composerLines = COMPOSER.EMPTY_COMPOSER;
   h.sweep();
   await h.step();
-  assert.deepStrictEqual(h.broadcasts.at(-1), { type: 'state', waiting: true, asking: DECISION, since: h.entry.waitingSince });
+  assert.deepStrictEqual(h.broadcasts.at(-1), { type: 'state', waiting: true, asking: DECISION });
   // Back to work (the choice arrived as a prompt) with the decision still open: still asking.
   h.setScreen('working');
   h.sweep();
@@ -722,7 +719,7 @@ test('a screen that never goes quiet is still read within the cap', async () => 
   }
   assert.ok(announcedAt !== null, 'never announced');
   assert.ok(announcedAt - edgeAt <= 1000, `announced ${announcedAt - edgeAt}ms after the edge`);
-  assert.deepStrictEqual(h.broadcasts, [{ type: 'state', waiting: true, asking: null, since: edgeAt }]);
+  assert.deepStrictEqual(h.broadcasts, [{ type: 'state', waiting: true, asking: null }]);
 });
 
 test('a repaint that leaves the dialog half-drawn, or rewrapped, is not a new question', async () => {

@@ -17,12 +17,10 @@
  * (localStorage `deepsteve-project-desktop`) is only for a reload, which never takes it down:
  * once the reload has restored the tabs, arrive() raises it again.
  *
- * Two extras, each a setting that defaults on, switched in the dialog the empty desktop's
- * right-click menu opens ("Show Desktop Layout Options"):
- *   - Status (desktopStatus): under an agent's name, what it is doing — Working, Waiting,
- *     Asking or Needs permission, with how long it has waited.
- *   - Peek (desktopPeek): hovering an icon, or Space on a focused one, shows the bottom of its
- *     terminal's screen without opening the tab. Only a tab with a terminal has one.
+ * Peek (the desktopPeek setting, on by default, switched in the dialog the empty desktop's
+ * right-click menu opens — "Show Desktop Layout Options"): hovering an icon, or Space on a
+ * focused one, shows the bottom of its terminal's screen without opening the tab. Only a tab
+ * with a terminal has one.
  *
  * It works like a view's cards grid (view-cards.js), with the ⊞ as its only way in, and out: a
  * press while it shows goes back to the tabs. There is no button for it in the tab strip.
@@ -62,7 +60,7 @@ let upFor = null;           // the project id it was raised for
 let pendingArrival = false; // arrive() came before the projects did
 let pollTimer = null;
 let paneSig = null;
-let options = { status: true, peek: true };  // desktopStatus, desktopPeek — the server's say
+let options = { peek: true };  // desktopPeek — the server's say
 let peekEl = null;
 let peekId = null;
 let peekTimer = null;
@@ -226,7 +224,7 @@ function setUp(on) {
     // No real tab is the one you are looking at, and none may take your keys.
     cb.setStripActive?.(false);
     document.activeElement?.blur?.();
-    if (!pollTimer) pollTimer = setInterval(tick, POLL_MS);
+    if (!pollTimer) pollTimer = setInterval(wantFacts, POLL_MS);
   } else {
     // Down is the end of it: the project is back on its tabs, and comes back to them.
     if (upFor && desktops.delete(upFor)) saveDesktops();
@@ -237,12 +235,6 @@ function setUp(on) {
     cb.setStripActive?.(true);
   }
   cb.onUpChanged?.();
-}
-
-/** The poll: Summaries, and the status lines' "· 20m" moving on. */
-function tick() {
-  wantFacts();
-  if (options.status) render();
 }
 
 /** Ask about the agents on the desktop: only an agent keeps a transcript to read a Summary from. */
@@ -295,28 +287,6 @@ function iconName(t) {
   return empty ? t.name : text;
 }
 
-/** "20m", "3h", "2d": how long a wait has gone on, and '' under a minute. */
-export function waitedFor(ms) {
-  const m = Math.floor(Math.max(0, ms) / 60000);
-  if (m < 1) return '';
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
-}
-
-/**
- * What an agent is doing, for the line under its name: '' for any other tab. The words are the
- * tab strip's (tab-manager.js updateAsking): waiting with a dialog up is Asking, or Needs
- * permission; waiting without one is Waiting.
- */
-export function statusOf(t, now = Date.now()) {
-  if (t.kind !== 'agent') return '';
-  if (!t.waiting) return 'Working';
-  const what = t.asking ? (t.asking.kind === 'permission' ? 'Needs permission' : 'Asking') : 'Waiting';
-  const long = t.waitingSince ? waitedFor(now - t.waitingSince) : '';
-  return long ? `${what} · ${long}` : what;
-}
-
 function icon(t) {
   const el = document.createElement('button');
   el.className = `desktop-icon kind-${t.kind || 'other'}` + (t.current ? ' current' : '') + (t.waiting ? ' waiting' : '')
@@ -334,13 +304,6 @@ function icon(t) {
   label.className = 'desktop-icon-label';
   label.textContent = iconName(t);
   el.append(tile, label);
-  const status = options.status ? statusOf(t) : '';
-  if (status) {
-    const line = document.createElement('span');
-    line.className = 'desktop-icon-status' + (t.waiting ? ' waiting' : '');
-    line.textContent = status;
-    el.appendChild(line);
-  }
   el.addEventListener('click', () => cb.openTab?.(t.id));
   el.addEventListener('mouseenter', () => schedulePeek(t.id));
   el.addEventListener('mouseleave', () => { if (peekTimer || peekId === t.id) hidePeek(); });
@@ -363,13 +326,10 @@ function renderPane(ctx, tabs) {
   const showing = !!tabs && tabs.length > 0;
   pane.classList.toggle('hidden', !showing);
   if (!showing) { paneSig = null; return; }
-  const now = Date.now();
-  const sig = JSON.stringify([ctx.id, options.status, options.peek,
-    tabs.map(t => [t.id, t.name, t.kind, !!t.current, !!t.waiting, !!t.autonomous, iconName(t), options.status ? statusOf(t, now) : ''])]);
+  const sig = JSON.stringify([ctx.id, tabs.map(t => [t.id, t.name, t.kind, !!t.current, !!t.waiting, !!t.autonomous, iconName(t)])]);
   if (sig === paneSig) return;
   paneSig = sig;
   pane.setAttribute('aria-label', `${ctx.name} desktop`);
-  pane.classList.toggle('with-status', options.status);
   const grid = document.createElement('div');
   grid.className = 'desktop-icons';
   for (const t of tabs) grid.appendChild(icon(t));
@@ -450,21 +410,17 @@ function hidePeek() {
 
 /**
  * The settings, as the server last said (app.js's applySettings, on load and on every change).
- * A field that is not a boolean is left as it was: a settings message may carry neither.
+ * A field that is not a boolean is left as it was: a settings message may not carry it.
  */
-export function setOptions({ status, peek } = {}) {
-  const was = JSON.stringify(options);
-  if (typeof status === 'boolean') options.status = status;
+export function setOptions({ peek } = {}) {
   if (typeof peek === 'boolean') options.peek = peek;
   if (!options.peek) hidePeek();
   if (optionsEl) syncOptions();
-  if (JSON.stringify(options) !== was && up) render();
 }
 
 export const optionsOf = () => ({ ...options });
 
 const OPTION_ROWS = [
-  { key: 'status', setting: 'desktopStatus', label: 'Show what each agent is doing under its name' },
   { key: 'peek', setting: 'desktopPeek', label: "Peek at a tab's screen when you hover its icon, or press Space on it" },
 ];
 

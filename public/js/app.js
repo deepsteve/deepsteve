@@ -341,7 +341,7 @@ function applySettings(settings) {
   if (settings.overviewDefaultLayout !== undefined) {
     setOverviewDefaultLayout(settings.overviewDefaultLayout);
   }
-  ProjectLayout.setOptions({ status: settings.desktopStatus, peek: settings.desktopPeek });
+  ProjectLayout.setOptions({ peek: settings.desktopPeek });
   if (settings.contextViewsEnabled !== undefined) {
     setContextViewsEnabled(settings.contextViewsEnabled);
     // applyFilter() returns early with Projects off, so the views chrome needs its own pass.
@@ -2190,7 +2190,7 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
           if (msg.waitingForInput || msg.asking) {
             const sess = sessions.get(msg.id);
             if (sess) {
-              if (msg.waitingForInput) { sess.waitingForInput = true; sess.waitingSince = msg.waitingSince || null; }
+              if (msg.waitingForInput) sess.waitingForInput = true;
               sess.asking = msg.asking || null;
               TabManager.updateAsking(msg.id, sess.asking);
               updateTitle();
@@ -2320,7 +2320,6 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
         if (entry) {
           const [sid, s] = entry;
           s.waitingForInput = msg.waiting;
-          s.waitingSince = msg.waiting ? (msg.since || Date.now()) : null;
           // The daemon decides what is asking; a decision tab keeps it on while the agent works.
           s.asking = msg.asking || null;
           TabManager.updateAsking(sid, s.asking);
@@ -5936,7 +5935,7 @@ async function init() {
     // Every tab on screen in the strip, in its order — the filter and the selected view decide.
     desktopTabs: () => getVisibleTabIds().filter(id => sessions.has(id)).map((id) => {
       const s = sessions.get(id);
-      return { id, name: s.name || getDefaultTabName(s.cwd || ''), kind: tabKind(s), waiting: !!s.waitingForInput, asking: s.asking || null, waitingSince: s.waitingSince || null, current: id === activeId, autonomous: !!s.autonomous };
+      return { id, name: s.name || getDefaultTabName(s.cwd || ''), kind: tabKind(s), waiting: !!s.waitingForInput, current: id === activeId, autonomous: !!s.autonomous };
     }),
     overview: {
       enabled: () => isOverviewEnabled(),

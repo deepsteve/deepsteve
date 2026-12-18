@@ -784,8 +784,7 @@ const SETTINGS_SCHEMA = [
     },
     logValue: v => v.join(' or ') },
   { name: 'overviewDefaultLayout',      type: 'enum',    default: 'tall', values: ['tall', 'tiled'] },
-  // The Desktop layout's two extras (project-layout.js), switched from its right-click menu.
-  { name: 'desktopStatus',              type: 'boolean', default: true },
+  // The Desktop layout's peek (project-layout.js), switched from its right-click menu.
   { name: 'desktopPeek',                type: 'boolean', default: true },
   { name: 'metaControlsEnabled',        type: 'boolean', default: false },
   { name: 'inheritRemoteControl',       type: 'boolean', default: true },
@@ -3474,8 +3473,6 @@ function computeWaiting(entry) {
 function setWaiting(e, id, waiting, via, extra = {}) {
   if (waiting === !!e.waitingForInput) return;
   e.waitingForInput = waiting;
-  // When the wait began, for the desktop's "Waiting · 20m". Sent with the announcement.
-  e.waitingSince = waiting ? Date.now() : null;
   auditWaiting('transition', id, e, { to: waiting, via, screen: auditScreenTail(e, waiting ? 1500 : 300), ...extra });
   clearTimeout(e.askingTimer);
   e.askingTimer = null;
@@ -3638,7 +3635,7 @@ function checkAsking(e, id) {
   if (!e.waitingAnnounced) {
     e.waitingAnnounced = true;
     if (asking) log(`[asking] ${id} ${asking.kind}: ${asking.text || '(unreadable dialog)'}`);
-    const stateMsg = JSON.stringify({ type: 'state', waiting: true, asking: shownAsking(e), since: e.waitingSince || null });
+    const stateMsg = JSON.stringify({ type: 'state', waiting: true, asking: shownAsking(e) });
     e.clients.forEach((c) => c.send(stateMsg));
     return;
   }
@@ -9454,7 +9451,7 @@ function handleWsConnection(ws, req) {
   // pingPong: capability flag (#563) — clients only send {type:'ping'} probes when
   // the server advertises it, because an older server would type the raw JSON into
   // the PTY (unknown control messages fall through to the input write).
-  ws.send(JSON.stringify({ type: 'session', id, restored: entry.restored || false, cwd: entry.cwd, name: entry.name || null, agentType: entry.agentType || 'claude', configDir: entry.configDir || null, engineType: entry.engineType || 'node-pty', claudeSessionId: entry.claudeSessionId || null, worktree: entry.worktree || null, autopilot: !!entry.autopilot, autonomous: !!entry.autonomous, scrollback: hasScrollback, existingClients, waitingForInput: entry.waitingForInput || false, waitingSince: entry.waitingSince || null, asking: shownAsking(entry), mergeBlock: entry.mergeBlock || null, projectAgent: entry.projectAgent || null, slot: entry.slot || null, pingPong: true }));
+  ws.send(JSON.stringify({ type: 'session', id, restored: entry.restored || false, cwd: entry.cwd, name: entry.name || null, agentType: entry.agentType || 'claude', configDir: entry.configDir || null, engineType: entry.engineType || 'node-pty', claudeSessionId: entry.claudeSessionId || null, worktree: entry.worktree || null, autopilot: !!entry.autopilot, autonomous: !!entry.autonomous, scrollback: hasScrollback, existingClients, waitingForInput: entry.waitingForInput || false, asking: shownAsking(entry), mergeBlock: entry.mergeBlock || null, projectAgent: entry.projectAgent || null, slot: entry.slot || null, pingPong: true }));
 
   // Send buffered scrollback so the client can render the terminal immediately
   if (hasScrollback) {

@@ -202,15 +202,14 @@ the place on screen.
   **New agent**, **New terminal** and **Show Desktop Layout Options** on top
   (`TabManager.showBarMenu`); the two New items open in the project, as the + does. The pane stops
   the event, or tab-manager's document `contextmenu` listener would close the menu as it bubbled on.
-- **Desktop Layout Options** are two settings, both default on, ticked in that dialog and saved
-  at once through `POST /api/settings`, so every window follows. `desktopStatus` puts a line
-  under each agent's name saying what it is doing — Working, Waiting, Asking, Needs permission,
-  the tab strip's words — with how long it has waited, from `waitingSince`, which the daemon
-  stamps in `setWaiting()` and sends with the `state` announcement and the `session` message.
-  `desktopPeek` shows the bottom of a tab's screen by its icon, read straight off the tab's xterm
-  (`frameLines()`), after a hover of 400ms or at Space on a focused icon; it refreshes every
-  second and goes away on leaving the icon, a scroll, or the desktop going down. A tab with no
-  terminal (a display tab, a mod) has no peek.
+- **Desktop Layout Options** holds one setting, `desktopPeek` (default on), ticked in that
+  dialog and saved at once through `POST /api/settings`, so every window follows. A peek shows
+  the bottom of a tab's screen by its icon, read straight off the tab's xterm (`frameLines()`),
+  after a hover of 400ms or at Space on a focused icon; it refreshes every second and goes away
+  on leaving the icon, a scroll, or the desktop going down. A tab with no terminal (a display
+  tab, a mod) has no peek. There is no line saying what an agent is doing: the daemon's waiting
+  flag is also off when it simply does not know (after a restart, until the screen is
+  classified again), so "not waiting" cannot be shown as "working".
 - **⌘O cycles tabs → overview → desktop → tabs** in a project. Overview's key handler asks
   `cycleKey(overviewShown)` first; it goes by what is on screen, so a desktop project showing one
   of its tabs steps to overview next. A false answer is the plain overview toggle, which is the
