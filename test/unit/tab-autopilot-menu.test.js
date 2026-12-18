@@ -410,9 +410,12 @@ test('the bar menu leaves tabs, buttons, handled right-clicks and the rest of th
 
 // ── The same menu opened from a desktop icon (project-layout.js) ────────────
 
-test('showTabMenu opens the tab\'s own menu without the bar\'s Reopen, with overrides applied', async () => {
+test('showTabMenu opens the tab\'s own menu, only what is about the session, with overrides applied', async () => {
   const renamed = [];
   const { tab, TabManager } = await setup({ getAutopilot: () => false, onRename: (id) => renamed.push(['tab', id]) });
+  TabManager.setTabViews({ menu: () => [{ slug: 'v1', name: 'Bugs', on: false }] });
+  // On the tab itself, Views is there: that is where a tab is filed into one by hand.
+  assert.ok(openMenuOn(tab).some((i) => labelOf(i) === 'Views'));
   const realGet = document.getElementById;
   document.getElementById = (id) => (id === 'tab-s1' ? tab : realGet(id));
   try {
@@ -432,7 +435,7 @@ test('showTabMenu opens the tab\'s own menu without the bar\'s Reopen, with over
     'Fork tab',
     'History…',
     'Close tab',
-  ], 'a session, not the bar: no Reopen closed tab, and no separator left hanging');
+  ], 'the session alone: no Views (the project\'s), no Reopen closed tab (the bar\'s), no separator left hanging');
   menu.children.find((c) => labelOf(c) === 'Rename').onclick();
   assert.deepEqual(renamed, [['icon', 's1']], 'the override, not the tab\'s own Rename');
 });

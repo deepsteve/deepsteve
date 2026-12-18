@@ -195,8 +195,9 @@ because overview only ever switches the place on screen.
   built from the same per-tab callbacks (`TabManager.showTabMenu`), so Rename, Close, Fork and the
   rest never drift between the two — except that an agent icon's **Rename** sets the tab's Custom
   Label (`ViewHeader.editCustomLabel`), because that, not the tab name, is what the icon shows; any
-  other icon renames its tab — and without "Reopen closed tab", which belongs to the tab bar (a
-  tab's own menu carries it only because a full bar has no empty space left). The empty desktop opens the tab bar's empty-space menu with
+  other icon renames its tab — and it keeps to the session: no **Views** (they are the project's)
+  and no "Reopen closed tab" (the tab bar's; a tab's own menu carries it only because a full bar
+  has no empty space left). The empty desktop opens the tab bar's empty-space menu with
   **New agent** and **New terminal** on top (`TabManager.showBarMenu`); both open in the project,
   as the + does. The pane stops the event, or tab-manager's document `contextmenu` listener would
   close the menu as it bubbled on.

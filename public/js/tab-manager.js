@@ -104,9 +104,9 @@ function buildWindowLabel(win) {
   return names.slice(0, 3).join(', ') + ` +${names.length - 3}`;
 }
 
-// `reopen: false` leaves out "Reopen closed tab", which is about the bar, not this session: a
-// session's menu opened anywhere but on its tab (a desktop icon) has no bar to be part of.
-function showContextMenu(x, y, sessionId, callbacks, { reopen = true } = {}) {
+// `sessionOnly` keeps to what is about this session, for its menu opened anywhere but on its tab
+// (a desktop icon): it leaves out "Views", the project's views, and "Reopen closed tab", the bar's.
+function showContextMenu(x, y, sessionId, callbacks, { sessionOnly = false } = {}) {
   hideContextMenu();
 
   const menu = document.createElement('div');
@@ -147,7 +147,7 @@ function showContextMenu(x, y, sessionId, callbacks, { reopen = true } = {}) {
   }
   menu.appendChild(sendEl);
 
-  appendViewsItem(menu, sessionId);
+  if (!sessionOnly) appendViewsItem(menu, sessionId);
 
   // Separator
   const sep1 = document.createElement('div');
@@ -258,7 +258,7 @@ function showContextMenu(x, y, sessionId, callbacks, { reopen = true } = {}) {
   menu.appendChild(closeEl);
 
   // Right-clicking a tab is right-clicking the tab bar, and a full bar has no empty space left.
-  if (reopen) {
+  if (!sessionOnly) {
     const sepReopen = document.createElement('div');
     sepReopen.className = 'context-menu-separator';
     menu.appendChild(sepReopen);
@@ -650,13 +650,13 @@ export const TabManager = {
   /**
    * Open a tab's right-click menu at (x, y) without a right-click on the tab — the project
    * desktop's icons. The same menu, built from the same callbacks, with `overrides` replacing
-   * any of them (a desktop icon's Rename sets what the icon shows). Without "Reopen closed tab":
-   * that is the bar's, and this menu is the session's alone. False if there is no such tab.
+   * any of them (a desktop icon's Rename sets what the icon shows). Only what is about the session:
+   * no "Views" (the project's) and no "Reopen closed tab" (the bar's). False if there is no such tab.
    */
   showTabMenu(sessionId, x, y, overrides = {}) {
     const callbacks = tabMenuCallbacks.get(document.getElementById('tab-' + sessionId));
     if (!callbacks) return false;
-    showContextMenu(x, y, sessionId, { ...callbacks, ...overrides }, { reopen: false });
+    showContextMenu(x, y, sessionId, { ...callbacks, ...overrides }, { sessionOnly: true });
     return true;
   },
 
