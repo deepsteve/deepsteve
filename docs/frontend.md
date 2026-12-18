@@ -180,9 +180,10 @@ the project and lays it out as one, and a click while the desktop shows is a pla
 project, the row's own way back to the regular view (below). Its hover text is "Desktop Layout".
 A right-click opens a menu of every layout: **Tabs** (the default:
 one terminal at a time), **Overview — tall** and **Overview — tiled** (overview mode's grid,
-offered only while overview is enabled in Settings), and **Desktop**. The current one is ticked,
-and the ⊞ is lit (`.on`) while it is anything but Tabs. Either way the project is picked first,
-because overview only ever switches the place on screen.
+offered only while overview is enabled in Settings), and **Desktop**. The current one is ticked.
+The ⊞ is lit (`.on`) exactly while the project's desktop is on screen, so it goes back to normal
+the moment you leave. Either way the project is picked first, because overview only ever switches
+the place on screen.
 
 - **Desktop** puts the terminals away. `#project-desktop` sits over `#terminals` (the cards grid's
   z-index) with one icon per tab on screen in the strip, in strip order, filling rows left to
@@ -207,17 +208,19 @@ because overview only ever switches the place on screen.
   tabs → overview step, and the whole of ⌘O in "All" and Decision mode, where there is no desktop.
 - **Up and down work like a view's cards grid**, with the ⊞ as the only way in and out: nothing
   for the desktop is drawn in the tab strip. While it is up no tab reads as active and the terminal is
-  blurred. `switchTo()` takes it down (an icon opened, a tab pressed), and so does leaving the
-  project. It comes up when Desktop is picked (the ⊞, again to come back to it) and after a
-  reload's restore. **Picking the project** — its row, ⌘↑/↓ — is the way back to the regular view:
+  blurred. **A desktop is a layout only while you look at it**: whatever takes it down —
+  `switchTo()` (an icon opened, a tab pressed), leaving the project, the ⊞, ⌘O — puts the project
+  back on its tabs, and that is what you come back to. It comes up when Desktop is picked and
+  after a reload's restore. **Picking the project** — its row, ⌘↑/↓ — is the way back to the regular view:
   the project stops being a desktop and the tab you were on is shown (context-views calls
   `cb.onContextPicked` at the end of `selectContext()`, except for the ⊞'s own pick).
   `revealTabContext()` is not a pick, so a new tab or a notification jump into a desktop project
   lands on that tab and leaves the layout alone. Only one of the cards grid, the task board and
   the desktop covers the terminals at a time; app.js's shared `setStripActive` keeps a tab from
   being marked active under whichever is still up.
-- **Which projects are a desktop** is a browser-wide preference: `localStorage`
-  `deepsteve-project-desktop`, a list of project ids. Overview keeps its own per-window, per-place
+- **Which projects are showing a desktop** is kept in `localStorage`
+  `deepsteve-project-desktop`, a list of project ids, only so a reload (which never takes the
+  desktop down) can raise it again. Overview keeps its own per-window, per-place
   state (#590) and its own browser-wide tall/tiled choice, so the menu reads overview through
   `isOnFor()` / `preferredLayout()` and switches it with `setOn()`. Overview turned on with its
   own key (⌘O) calls `onToggled`, which takes a desktop project off Desktop.

@@ -749,7 +749,7 @@ const layoutButtons = new Map();
  * otherwise it picks the project and lays it out as Desktop. A right-click opens the menu of every
  * layout (Tabs, the two overview grids, Desktop). The layouts are project-layout.js's, injected as
  * cb.layoutMenu / cb.pickLayout / cb.layoutOf / cb.desktopShowing; this module only draws the
- * button and its menu. Lit while the project has a layout other than Tabs.
+ * button and its menu. Lit while the project's desktop is on screen.
  */
 function makeLayoutButton(ctx) {
   const btn = document.createElement('button');
@@ -783,12 +783,12 @@ function pickLayout(ctx, layout) {
   cb.pickLayout?.(ctx, layout);
 }
 
-/** Lit for a layout other than Tabs. */
+/** Lit exactly while the project's desktop is on screen: leave it, and the ⊞ goes back to normal. */
 function paintLayoutButton(btn, ctx) {
-  btn.classList.toggle('on', (cb.layoutOf?.(ctx) || 'tabs') !== 'tabs');
+  btn.classList.toggle('on', !!cb.desktopShowing?.(ctx));
 }
 
-/** Re-derive which ⊞ buttons are lit — a layout was picked, or overview was switched by its key. */
+/** Re-derive which ⊞ buttons are lit — the desktop went up or down. */
 export function paintLayoutButtons() {
   for (const [id, btn] of layoutButtons) {
     const ctx = contexts.find(c => c.id === id);

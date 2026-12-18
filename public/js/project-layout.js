@@ -10,17 +10,17 @@
  *     desktop, named with its Summary (the one-liner: Custom Label, else Claude Code's title,
  *     else the first prompt — one-liners.js). Clicking an icon opens its tab.
  *
- * The desktop is the one this module draws. Which projects are laid out as a desktop is a
- * browser-wide preference (localStorage `deepsteve-project-desktop`, a list of project ids), like
- * the rail's other appearance keys; whether the desktop is UP is this window's, in memory.
+ * The desktop is the one this module draws. It is a layout only while you are looking at it:
+ * whatever takes it down — a tab switched to (app.js calls dismiss() from switchTo), leaving the
+ * project, a pick of the project, the ⊞ or ⌘O — puts the project back on its tabs, and that is
+ * what you come back to. The ⊞ is lit exactly while it is up. The list of projects showing one
+ * (localStorage `deepsteve-project-desktop`) is only for a reload, which never takes it down:
+ * once the reload has restored the tabs, arrive() raises it again.
  *
  * It works like a view's cards grid (view-cards.js), with the ⊞ as its only way in, and out: a
- * press while it shows goes back to the tabs. There is no button for it in the tab strip. #project-desktop sits over #terminals. While it is up no real
- * tab reads as active and the terminal under it has lost focus. Any tab switched to takes it down
- * (app.js calls dismiss() from switchTo), and so does leaving the project. It comes up when
- * Desktop is picked (the ⊞, again to come back to it) and once a reload has restored its tabs
- * (arrive()). Picking the project in the rail, or with ⌘↑/↓, is the way back to its regular view:
- * it stops being a desktop (onPicked()). A jump into the project from elsewhere — a new tab, a
+ * press while it shows goes back to the tabs. There is no button for it in the tab strip.
+ * #project-desktop sits over #terminals. While it is up no real tab reads as active and the
+ * terminal under it has lost focus. A jump into the project from elsewhere — a new tab, a
  * notification — is not a pick, so it lands on the tab it was sent to.
  *
  * Imports neither views module nor overview-mode.js; app.js injects what it needs. render() is
@@ -212,6 +212,8 @@ function setUp(on) {
     document.activeElement?.blur?.();
     if (!pollTimer) pollTimer = setInterval(wantFacts, POLL_MS);
   } else {
+    // Down is the end of it: the project is back on its tabs, and comes back to them.
+    if (upFor && desktops.delete(upFor)) saveDesktops();
     upFor = null;
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     cb.setStripActive?.(true);

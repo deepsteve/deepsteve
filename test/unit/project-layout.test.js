@@ -236,7 +236,9 @@ test('nothing is drawn in the tab strip: the ⊞ is the way in, and back', async
 
   mod.dismiss();   // app.js's switchTo(): an icon or a tab was opened
   assert.ok(!mod.isUp());
-  assert.strictEqual(mod.layoutOf(FNCORE), 'desktop', 'still the layout, so the ⊞ stays lit');
+  assert.strictEqual(mod.isShowingFor(FNCORE), false, 'so the ⊞ goes back to normal');
+  assert.strictEqual(mod.layoutOf(FNCORE), 'tabs', 'a desktop is a layout only while you look at it');
+  assert.deepStrictEqual(JSON.parse(local.get(KEY)), [], 'and a reload will not bring it back');
   assert.deepStrictEqual(state.strip, [false, true], 'the active tab is marked again');
   assert.strictEqual(timers.size, 0, 'no poll while down');
 
@@ -244,25 +246,30 @@ test('nothing is drawn in the tab strip: the ⊞ is the way in, and back', async
   assert.ok(mod.isUp(), 'the ⊞ raises it again');
 });
 
-test('the desktop goes down on a tab switch and when the project is left, and comes up on arrival', async () => {
+test('a reload comes back to the desktop; leaving the project ends it, so you come back to tabs', async () => {
   const { mod, state, pane } = await setup({ tabs: TABS, stored: ['ctx1'] });
   assert.ok(!mod.isUp(), 'init alone does not raise it');
   mod.arrive();
-  assert.ok(mod.isUp(), 'reloading into a desktop project shows its desktop');
+  assert.ok(mod.isUp(), 'a reload never takes the desktop down, so it is raised again');
 
+  const lit = state.layoutChanges;
   state.ctx = OTHER;
   mod.render();
   assert.ok(!mod.isUp(), 'the desktop belongs to the project it was raised in');
   assert.ok(pane().classList.contains('hidden'));
+  assert.strictEqual(mod.isShowingFor(FNCORE), false, "Fncore's ⊞ goes back to normal while you are away");
+  assert.strictEqual(mod.layoutOf(FNCORE), 'tabs');
+  assert.deepStrictEqual(JSON.parse(local.get(KEY)), []);
+  assert.strictEqual(state.layoutChanges, lit, 'nothing else to tell: onUpChanged is what repaints the ⊞');
   mod.arrive();
-  assert.ok(!mod.isUp(), 'a project laid out as Tabs has no desktop to arrive at');
+  assert.ok(!mod.isUp());
 
   state.ctx = FNCORE;
   mod.render();
-  assert.ok(!mod.isUp(), 'coming back without a reload (a jump to one of its tabs) does not raise it');
   mod.arrive();
-  assert.ok(mod.isUp());
+  assert.ok(!mod.isUp(), 'back in Fncore: its tabs, even after a reload');
 
+  mod.setLayout('desktop');
   state.ctx = null;   // Decision mode sets the project aside
   mod.render();
   assert.ok(!mod.isUp());

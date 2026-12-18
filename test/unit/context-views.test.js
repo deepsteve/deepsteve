@@ -1669,6 +1669,7 @@ const layoutCb = (log, layouts = {}) => ({
     { id: 'desktop', label: 'Desktop', current: layouts[ctx.id] === 'desktop' },
   ],
   layoutOf: (ctx) => layouts[ctx.id] || 'tabs',
+  desktopShowing: (ctx) => layouts[ctx.id] === 'desktop',
   pickLayout: (ctx, id) => { log.push(['pick', ctx.id, id]); layouts[ctx.id] = id; },
   onContextPicked: (id) => log.push(['picked', id]),
 });
@@ -1676,7 +1677,7 @@ const layoutButtonOf = (row) => row.children.find(c => c.className.split(' ').in
 // Literals, not CTX_A/CTX_B: archiveContext() earlier in this file mutates CTX_B in place.
 const layoutContexts = () => [{ id: 'ctxa', name: 'Alpha', dirs: ['/repo/a'] }, { id: 'ctxb', name: 'Beta', dirs: ['/repo/b'] }];
 
-test('every project row has a ⊞ left of its count, lit while its layout is not Tabs; All has none', async () => {
+test('every project row has a ⊞ left of its count, lit while its desktop shows; All has none', async () => {
   const log = [];
   const { toggle, rail } = await setup({ contexts: layoutContexts(), tabs: { t1: '/repo/a' }, extraCb: layoutCb(log, { ctxb: 'desktop' }) });
   toggle.listeners.click();
@@ -1689,7 +1690,7 @@ test('every project row has a ⊞ left of its count, lit while its layout is not
     'after the label, before the new-tab ring and the count');
   assert.strictEqual(a.title, 'Desktop Layout');
   assert.ok(!a.classList.contains('on'), 'Tabs is the default, so unlit');
-  assert.ok(layoutButtonOf(beta).classList.contains('on'), 'a desktop project is lit');
+  assert.ok(layoutButtonOf(beta).classList.contains('on'), 'a project showing its desktop is lit');
 });
 
 test('a click on ⊞ opens the desktop at once: the project is picked, then laid out as Desktop', async () => {

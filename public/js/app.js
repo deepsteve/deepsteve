@@ -5946,7 +5946,8 @@ async function init() {
     showActiveTab: () => { if (activeId && getVisibleTabIds().includes(activeId)) switchTo(activeId); },
     setStripActive,
     beforeShow: () => { ViewCards.dismiss(); ViewTasks.dismiss(); },
-    onUpChanged: () => renderViewRows(),
+    // The ⊞ is lit exactly while the desktop is up.
+    onUpChanged: () => { renderViewRows(); paintLayoutButtons(); },
     // Right-click on the desktop: an icon gets its tab's own menu, the empty space "New …".
     // An agent's icon is named with its Summary, so its Rename sets the Custom Label (which
     // the Summary shows first); any other icon is named with its tab, and renames the tab.
