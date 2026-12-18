@@ -119,6 +119,26 @@ test('promptFor reads the transcript, caches a found prompt, and re-reads until 
   assert.deepStrictEqual(await src.promptFor({ id: 's1', agentType: 'codex' }), { prompt: null, title: null, supported: false }, 'an agent with no transcript');
 });
 
+test("a fork is described by the conversation it forked until its own first prompt", async () => {
+  // Keyed by claude session id, the way server.js's transcriptPath() names the file.
+  const src = createPromptSource({
+    transcriptPath: (e) => (e.claudeSessionId ? path.join(TRANSCRIPTS, `${e.claudeSessionId}.jsonl`) : null),
+    getAgentConfig: agentConfig,
+  });
+  transcript('parent-tip', [user('Why do forked tabs have no Summary?'), title('Forked tab summaries')]);
+  const fork = { id: 'f1', claudeSessionId: 'fork-own', forkParent: 'parent-tip' };
+
+  assert.deepStrictEqual(await src.promptFor(fork),
+    { prompt: 'Why do forked tabs have no Summary?', title: 'Forked tab summaries', supported: true },
+    'no transcript of its own yet (Claude Code writes it on the first prompt): the parent\'s');
+  assert.deepStrictEqual(await src.promptFor({ id: 'n1', claudeSessionId: 'never-prompted' }),
+    { prompt: null, title: null, supported: true }, 'not a fork: nothing to borrow');
+
+  transcript('fork-own', [user('Now try it the other way')]);
+  assert.strictEqual((await src.promptFor(fork)).prompt, 'Now try it the other way', 'its own words once it has them');
+  assert.strictEqual((await src.promptFor(fork)).title, null, 'and only its own: no mixing in the parent\'s title');
+});
+
 test('promptFor reads past a head with no prompt in it, window by window, and stops at the cap', async () => {
   const reads = [];
   const pages = [

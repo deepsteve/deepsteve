@@ -100,6 +100,20 @@ function createPromptSource({ transcriptPath, getAgentConfig, readWindow = readF
     if (!config || !config.supportsSessionWatch) return { prompt: null, title: null, supported: false };
     const file = typeof transcriptPath === 'function' ? transcriptPath(entry) : null;
     if (!file) return { prompt: null, title: null, supported: true };
+    const own = await factsAt(file);
+    // A fork has no transcript of its own until its first prompt — Claude Code writes the file
+    // then — but it carries its parent's conversation, so until it has words of its own it is
+    // described by the conversation it forked (`forkParent`, the resolved tip, #503). Same cwd,
+    // worktree and config profile as the parent, so only the session id changes.
+    if (!own.prompt && !own.title && entry.forkParent && entry.forkParent !== entry.claudeSessionId) {
+      const parentFile = transcriptPath({ ...entry, claudeSessionId: entry.forkParent });
+      if (parentFile && parentFile !== file) return factsAt(parentFile);
+    }
+    return own;
+  }
+
+  /** `{ prompt, title, supported: true }` off one transcript file, cached by file. */
+  async function factsAt(file) {
     const known = cache.get(file);
     const got = known ? { ...known } : { prompt: null, title: null, after: 0 };
     if (!(got.prompt && got.title)) {
