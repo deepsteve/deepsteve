@@ -243,6 +243,25 @@ gets the row. A second claimant is not refused; it stays under Apps. When Home i
 app, there is no Apps header. `validate-mods.js` rejects a `home` that is not a boolean, and
 `"home": true` without `"app": true`.
 
+### Desktop apps
+
+A **desktop app** is a mod with `"desktopApp"` in its manifest. It gets an icon on the app bar
+along the bottom of a project's Desktop, and clicking that icon opens the mod's page beside the
+session icons ([frontend.md](frontend.md#desktop-apps-publicjsdesktop-appsjs) has the bar and the
+split). Like `app`, the field is additive: a panel mod stays a panel and also gets the icon.
+
+- **The page is the mod's own entry with `?desktop=1`**, so it can tell where it is. Tasks draws
+  itself as a legal pad there (yellow ruled paper, a red margin line, a black band) and keeps the
+  dark look in its panel.
+- **It is bridged as the mod itself**, so `getSettings()` and `updateSetting()` are the mod's own,
+  but its subscriptions are filed under an owner of its own (`<id>#desktop`). It runs beside the
+  same mod's panel, and each drops only what it subscribed: closing the app cannot deafen the
+  panel, and the panel's reload cannot deafen the app. `forgetCallbacks()` takes that owner; a
+  page's owner is otherwise its mod id.
+- `ModManager.createDesktopAppFrame(id)` builds the page under the shared `MOD_SANDBOX`, and
+  `releaseDesktopAppFrame(id)` takes it and its subscriptions down. A changed mod reloads an open
+  app's page as it reloads the panel.
+
 ### How a mod is grouped (#673)
 
 The Mods modal has one section per **kind**. Kind is derived once, server-side, by
@@ -297,7 +316,7 @@ mod under Background.
 | **Project Notes** | app | on | A notepad of plain-text notes filed by project, most recently edited first, with pinning and a Trash; stored in `~/.deepsteve/project-notes.json` |
 | **Screenshots** | panel | off | Capture terminal screenshots as PNG |
 | **Session Info** | tools-only | on | Sessions discover their own identity and tab name |
-| **Tasks** | panel | on | Task list populated by Agent sessions, each linked back to its sessions — see [Tasks](#tasks) |
+| **Tasks** | panel | on | Task list populated by Agent sessions, each linked back to its sessions — see [Tasks](#tasks). Also the first [desktop app](#desktop-apps): a legal pad beside a project's Desktop |
 | **Tasks App** | app | off | The same tasks beside their terminals, drawn by a view agents can rewrite — see [Tasks app](#tasks-app) |
 | **Tower** | fullscreen | off | Pixel art skyscraper view of sessions |
 | **Village** | fullscreen | off | Walk a rainy town where every house is a project |
@@ -332,6 +351,7 @@ mods/<name>/
 | `app` | boolean | no | `true` marks a fullscreen mod as an **App** — a place you work from. Adds an Apps rail row and a palette entry, unlocks the excursion API and quiet mode, and **suppresses both tab-strip buttons** (the toolbar launcher and the `←` back button). Requires `entry`. See [Apps](#apps-661). |
 | `home` | boolean | no | Apps only. `true` claims the **Home** row above the Apps header, with a house icon. The first enabled claimant wins. See [Apps](#apps-661). |
 | `badge` | object | no | Apps only. `{ url, params? }`: a same-origin route answering `{ count }`, polled by the host to draw a red count on the app's rail row. `params` maps query keys to the app's setting keys. See [Apps](#apps-661). |
+| `desktopApp` | object or `true` | no | `{ icon? }`: an icon on the app bar along the bottom of a project's Desktop, which opens the mod's page beside the session icons. `icon` is a file in the mod's folder; without one the bar draws a monogram. Requires `entry`. See [Desktop apps](#desktop-apps). |
 | `panel.position` | string | no | `"right"` (only value currently supported) |
 | `panel.defaultWidth` | number | no | Initial panel width in pixels |
 | `panel.minWidth` | number | no | Minimum panel width when resizing |

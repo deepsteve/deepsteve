@@ -2,10 +2,48 @@ import * as React from 'react';
 import * as ReactDOM from 'react-dom/client';
 const { useState, useEffect, useCallback, useRef } = React;
 
+// Opened from the app bar on a project's Desktop (desktop-apps.js loads the page with
+// ?desktop=1), Tasks is a legal pad: yellow paper ruled in blue, a red margin line, and a black
+// band across the top. The panel keeps its dark look. Every colour comes from one palette, so
+// the two looks never mix: C for the page, H for the header, which on the pad is the band.
+const PAD = new URLSearchParams(window.location.search).has('desktop');
+const DARK = {
+  bg: 'var(--ds-bg-primary, #0d1117)',
+  text: '#c9d1d9', strong: '#f0f6fc', muted: '#8b949e', border: '#30363d',
+  accent: '#58a6ff', accentSoft: 'rgba(88,166,255,0.1)', accentLine: 'rgba(88,166,255,0.2)', accentEdge: 'rgba(88,166,255,0.4)',
+  danger: '#f85149', warn: '#f0883e', warnSoft: 'rgba(240,136,62,0.1)', warnLine: 'rgba(240,136,62,0.2)',
+  live: '#3fb950', check: '#238636', onAccent: '#fff',
+  field: '#0d1117', chip: 'rgba(255,255,255,0.06)', wash: 'rgba(255,255,255,0.02)', divider: 'rgba(255,255,255,0.06)',
+};
+const PAPER = {
+  bg: '#f7ebab',
+  text: '#262521', strong: '#141414', muted: '#6f6a52', border: '#c8b766',
+  accent: '#1f4e8c', accentSoft: 'rgba(31,78,140,0.1)', accentLine: 'rgba(31,78,140,0.25)', accentEdge: 'rgba(31,78,140,0.45)',
+  danger: '#b3261e', warn: '#a8560c', warnSoft: 'rgba(168,86,12,0.1)', warnLine: 'rgba(168,86,12,0.3)',
+  live: '#2e7d32', check: '#1f4e8c', onAccent: '#fff',
+  field: '#fbf4d2', chip: 'rgba(0,0,0,0.05)', wash: 'rgba(0,0,0,0.03)', divider: 'transparent',
+};
+// The pad's black band, lettered in gold.
+const BAND = {
+  ...DARK,
+  text: '#d6bd72', strong: '#e8cf85', muted: '#9c8b57', border: '#4a432c',
+  accent: '#d6bd72', accentSoft: 'rgba(214,189,114,0.12)', accentEdge: 'rgba(214,189,114,0.45)', onAccent: '#141414',
+  field: '#1e1e1e', chip: 'rgba(214,189,114,0.08)', divider: 'transparent',
+};
+const C = PAD ? PAPER : DARK;
+const H = PAD ? BAND : DARK;
+// The pad's ruling: a blue rule every RULE px, RULE_AT px down each line so the text sits on it,
+// and the red margin's double line at MARGIN px.
+const RULE = 28;
+const RULE_AT = 21;
+const MARGIN = 40;
+const HAND = '"Noteworthy", "Bradley Hand", "Segoe Print", "Marker Felt", cursive';
+if (PAD) document.body.classList.add('pad');
+
 const PRIORITY_COLORS = {
-  high: '#f85149',
-  medium: '#f0883e',
-  low: '#8b949e',
+  high: C.danger,
+  medium: C.warn,
+  low: C.muted,
 };
 
 const STATUS_OPTIONS = ['all', 'pending', 'in-progress', 'done'];
@@ -42,9 +80,9 @@ const pillStyle = {
   fontSize: 10,
   padding: '1px 6px',
   borderRadius: 8,
-  background: 'rgba(255,255,255,0.06)',
-  color: '#8b949e',
-  border: '1px solid #30363d',
+  background: C.chip,
+  color: C.muted,
+  border: `1px solid ${C.border}`,
 };
 
 const chipButtonStyle = {
@@ -91,13 +129,13 @@ function SessionBadge({ session, now, onOpen }) {
         cursor: gone ? 'default' : 'pointer',
         opacity: gone ? 0.5 : 1,
         ...(live ? {
-          background: 'rgba(88,166,255,0.1)',
-          color: '#58a6ff',
-          border: '1px solid rgba(88,166,255,0.2)',
+          background: C.accentSoft,
+          color: C.accent,
+          border: `1px solid ${C.accentLine}`,
         } : {}),
       }}
     >
-      {live && <span style={{ color: '#3fb950' }}>&#9679;</span>}
+      {live && <span style={{ color: C.live }}>&#9679;</span>}
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{session.label}</span>
       {status && <span style={{ flexShrink: 0 }}>&middot; {status}</span>}
     </button>
@@ -158,8 +196,8 @@ function SessionPicker({ task, now }) {
     }
   }, [task.id, task.sessions]);
 
-  if (error && !rows) return <div style={{ fontSize: 11, color: '#f85149', marginTop: 6 }}>{error}</div>;
-  if (!rows) return <div style={{ fontSize: 11, color: '#8b949e', marginTop: 6 }}>Loading sessions&hellip;</div>;
+  if (error && !rows) return <div style={{ fontSize: 11, color: C.danger, marginTop: 6 }}>{error}</div>;
+  if (!rows) return <div style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>Loading sessions&hellip;</div>;
 
   const q = query.trim().toLowerCase();
   const matching = q
@@ -170,10 +208,10 @@ function SessionPicker({ task, now }) {
   return (
     <div style={{
       marginTop: 6,
-      border: '1px solid #30363d',
+      border: `1px solid ${C.border}`,
       borderRadius: 6,
       padding: 6,
-      background: 'rgba(255,255,255,0.02)',
+      background: C.wash,
     }}>
       <input
         type="text"
@@ -184,16 +222,16 @@ function SessionPicker({ task, now }) {
           width: '100%',
           padding: '3px 6px',
           fontSize: 11,
-          background: '#0d1117',
-          border: '1px solid #30363d',
+          background: C.field,
+          border: `1px solid ${C.border}`,
           borderRadius: 4,
-          color: '#c9d1d9',
+          color: C.text,
           marginBottom: 4,
         }}
       />
-      {error && <div style={{ fontSize: 11, color: '#f85149', margin: '2px 0' }}>{error}</div>}
+      {error && <div style={{ fontSize: 11, color: C.danger, margin: '2px 0' }}>{error}</div>}
       {matching.length === 0 && (
-        <div style={{ fontSize: 11, color: '#8b949e', padding: '2px 0' }}>No sessions match.</div>
+        <div style={{ fontSize: 11, color: C.muted, padding: '2px 0' }}>No sessions match.</div>
       )}
       {shown.map((row) => (
         <label
@@ -205,12 +243,12 @@ function SessionPicker({ task, now }) {
             type="checkbox"
             checked={attached.has(row.id)}
             onChange={() => toggle(row)}
-            style={{ accentColor: '#238636', cursor: 'pointer', flexShrink: 0, margin: 0 }}
+            style={{ accentColor: C.check, cursor: 'pointer', flexShrink: 0, margin: 0 }}
           />
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#c9d1d9' }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: C.text }}>
             {row.label}
           </span>
-          <span style={{ flexShrink: 0, color: row.state === 'live' ? '#3fb950' : '#8b949e' }}>
+          <span style={{ flexShrink: 0, color: row.state === 'live' ? C.live : C.muted }}>
             {row.state === 'live' ? 'live' : sessionStatusText(row, now)}
           </span>
         </label>
@@ -278,18 +316,18 @@ function HistoryView({ taskId, session, now, onClose }) {
     <div style={{
       position: 'fixed',
       inset: 0,
-      background: 'var(--ds-bg-primary, #0d1117)',
+      background: C.bg,
       display: 'flex',
       flexDirection: 'column',
       zIndex: 10,
     }}>
-      <div style={{ padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
+      <div style={{ padding: '10px 12px', borderBottom: `1px solid ${C.divider}`, flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#f0f6fc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: C.strong, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {session.label}
             </div>
-            <div style={{ fontSize: 11, color: '#8b949e' }}>{sessionStatusText(session, now)}</div>
+            <div style={{ fontSize: 11, color: C.muted }}>{sessionStatusText(session, now)}</div>
           </div>
           <button
             type="button"
@@ -301,8 +339,8 @@ function HistoryView({ taskId, session, now, onClose }) {
               border: 'none',
               borderRadius: 4,
               cursor: reopening ? 'default' : 'pointer',
-              background: '#238636',
-              color: '#fff',
+              background: C.check,
+              color: C.onAccent,
               opacity: reopening ? 0.6 : 1,
               flexShrink: 0,
             }}
@@ -313,28 +351,28 @@ function HistoryView({ taskId, session, now, onClose }) {
             type="button"
             onClick={onClose}
             title="Close history"
-            style={{ background: 'none', border: 'none', color: '#8b949e', cursor: 'pointer', fontSize: 14, padding: '0 4px', flexShrink: 0 }}
+            style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 14, padding: '0 4px', flexShrink: 0 }}
           >
             &#10005;
           </button>
         </div>
-        {openError && <div style={{ fontSize: 11, color: '#f85149', marginTop: 6 }}>{openError}</div>}
+        {openError && <div style={{ fontSize: 11, color: C.danger, marginTop: 6 }}>{openError}</div>}
       </div>
       <div ref={bodyRef} style={{ flex: 1, overflowY: 'auto', padding: '8px 12px' }}>
-        {!data && !loadError && <div style={{ fontSize: 12, color: '#8b949e' }}>Loading history&hellip;</div>}
-        {loadError && <div style={{ fontSize: 12, color: '#f85149' }}>{loadError}</div>}
-        {empty && <div style={{ fontSize: 12, color: '#8b949e' }}>{empty}</div>}
+        {!data && !loadError && <div style={{ fontSize: 12, color: C.muted }}>Loading history&hellip;</div>}
+        {loadError && <div style={{ fontSize: 12, color: C.danger }}>{loadError}</div>}
+        {empty && <div style={{ fontSize: 12, color: C.muted }}>{empty}</div>}
         {data && data.cursor && data.cursor.hasMore && messages.length > 0 && (
-          <div style={{ fontSize: 11, color: '#8b949e', marginBottom: 8 }}>
+          <div style={{ fontSize: 11, color: C.muted, marginBottom: 8 }}>
             Showing the latest part of this conversation.
           </div>
         )}
         {messages.map((m) => (
           <div key={`${m.offset}:${m.seq}`} style={{ marginBottom: 10 }}>
-            <div style={{ fontSize: 10, fontWeight: 600, color: m.role === 'user' ? '#58a6ff' : '#3fb950', marginBottom: 2 }}>
+            <div style={{ fontSize: 10, fontWeight: 600, color: m.role === 'user' ? C.accent : C.live, marginBottom: 2 }}>
               {m.role === 'user' ? 'You' : 'Agent'}
             </div>
-            <div style={{ fontSize: 12, color: '#c9d1d9', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+            <div style={{ fontSize: 12, color: C.text, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
               {m.text}
             </div>
           </div>
@@ -361,7 +399,7 @@ function renderOlGroup(items) {
       if (result.length > 0) {
         const prev = result[result.length - 1];
         result[result.length - 1] = (
-          <li key={prev.key} style={{ padding: '1px 0' }}>
+          <li key={prev.key} style={{ padding: PAD ? 0 : '1px 0' }}>
             {prev.props.children}
             {renderOlGroup(nested)}
           </li>
@@ -372,13 +410,13 @@ function renderOlGroup(items) {
       }
     } else {
       result.push(
-        <li key={item.lineIndex} style={{ padding: '1px 0' }}>{item.text}</li>
+        <li key={item.lineIndex} style={{ padding: PAD ? 0 : '1px 0' }}>{item.text}</li>
       );
       i++;
     }
   }
   return (
-    <ol style={{ margin: '2px 0', paddingLeft: 20, listStyleType: 'decimal' }}>
+    <ol style={{ margin: PAD ? 0 : '2px 0', paddingLeft: 20, listStyleType: 'decimal' }}>
       {result}
     </ol>
   );
@@ -426,14 +464,14 @@ function renderDescription(description, onCheckToggle) {
           display: 'flex',
           alignItems: 'flex-start',
           gap: 5,
-          padding: '1px 0',
+          padding: PAD ? 0 : '1px 0',
           cursor: 'pointer',
         }}>
           <input
             type="checkbox"
             checked={checked}
             onChange={() => onCheckToggle(i)}
-            style={{ marginTop: 2, accentColor: '#238636', cursor: 'pointer', flexShrink: 0 }}
+            style={{ marginTop: PAD ? RULE_AT - 14 : 2, accentColor: C.check, cursor: 'pointer', flexShrink: 0 }}
           />
           <span style={{
             textDecoration: checked ? 'line-through' : 'none',
@@ -448,21 +486,50 @@ function renderDescription(description, onCheckToggle) {
 
     // Plain text or empty line
     elements.push(
-      line ? <div key={i}>{line}</div> : <div key={i} style={{ height: 4 }} />
+      line ? <div key={i}>{line}</div> : <div key={i} style={{ height: PAD ? RULE : 4 }} />
     );
   }
 
   flushOl();
 
   return (
-    <div style={{ fontSize: 12, color: '#8b949e', marginTop: 3, wordBreak: 'break-word' }}>
+    <div style={{ fontSize: 12, color: C.muted, marginTop: 3, wordBreak: 'break-word', ...(PAD ? { marginTop: 0, lineHeight: `${RULE}px` } : {}) }}>
       {elements}
     </div>
   );
 }
 
+// The pad's paper: the red margin's double line over blue rules. The rules scroll with the rows
+// ('local'), and every row is a whole number of lines tall (useRuledRow), so each task's first
+// line sits on a rule however tall the tasks above it are.
+const PAPER_STYLE = {
+  backgroundColor: PAPER.bg,
+  backgroundImage: [
+    `linear-gradient(90deg, transparent ${MARGIN}px, #d9574a ${MARGIN}px, #d9574a ${MARGIN + 1}px, transparent ${MARGIN + 1}px, transparent ${MARGIN + 3}px, #d9574a ${MARGIN + 3}px, #d9574a ${MARGIN + 4}px, transparent ${MARGIN + 4}px)`,
+    `repeating-linear-gradient(180deg, transparent 0, transparent ${RULE_AT}px, #9fc4d3 ${RULE_AT}px, #9fc4d3 ${RULE_AT + 1}px, transparent ${RULE_AT + 1}px, transparent ${RULE}px)`,
+  ].join(', '),
+  backgroundAttachment: 'local',
+};
+
+/** On the pad, round `rowRef`'s height up to whole lines of the ruling, as `colRef` grows. */
+function useRuledRow(rowRef, colRef) {
+  useEffect(() => {
+    const row = rowRef.current;
+    const col = colRef.current;
+    if (!PAD || !row || !col || typeof ResizeObserver === 'undefined') return;
+    const fit = () => { row.style.minHeight = `${Math.max(1, Math.ceil(col.offsetHeight / RULE)) * RULE}px`; };
+    const ro = new ResizeObserver(fit);
+    ro.observe(col);
+    fit();
+    return () => ro.disconnect();
+  }, []);
+}
+
 function TaskItem({ task, compact, now, onToggle, onDelete, onDescriptionUpdate, onOpenSession }) {
   const isDone = task.status === 'done';
+  const rowRef = useRef(null);
+  const colRef = useRef(null);
+  useRuledRow(rowRef, colRef);
   const [showAllSessions, setShowAllSessions] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const sessions = task.sessions || [];
@@ -479,40 +546,42 @@ function TaskItem({ task, compact, now, onToggle, onDelete, onDescriptionUpdate,
   }, [task.id, task.description, onDescriptionUpdate]);
 
   return (
-    <div style={{
+    <div ref={rowRef} style={{
       padding: compact ? '5px 12px' : '10px 12px',
-      borderBottom: '1px solid rgba(255,255,255,0.06)',
+      borderBottom: `1px solid ${C.divider}`,
       opacity: isDone ? 0.5 : 1,
       display: 'flex',
       alignItems: 'flex-start',
       gap: 8,
+      ...(PAD ? { padding: '0 10px 0 14px', borderBottom: 'none', gap: MARGIN + 4 + 10 - 14 - 13, boxSizing: 'border-box' } : {}),
     }}>
       <input
         type="checkbox"
         checked={isDone}
         onChange={() => onToggle(task.id, isDone ? 'pending' : 'done')}
-        style={{ marginTop: 3, accentColor: '#238636', cursor: 'pointer', flexShrink: 0 }}
+        style={{ marginTop: 3, accentColor: C.check, cursor: 'pointer', flexShrink: 0, ...(PAD ? { margin: `${RULE_AT - 14}px 0 0`, width: 13, height: 13 } : {}) }}
       />
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div ref={colRef} style={{ flex: 1, minWidth: 0 }}>
         <div style={{
           fontSize: 13,
-          color: isDone ? '#8b949e' : '#c9d1d9',
+          color: isDone ? C.muted : C.text,
           textDecoration: isDone ? 'line-through' : 'none',
           wordBreak: 'break-word',
+          ...(PAD ? { fontFamily: HAND, fontSize: 16, lineHeight: `${RULE}px`, color: isDone ? C.muted : C.accent } : {}),
         }}>
           {task.title}
         </div>
         {!compact && renderDescription(task.description, handleCheckToggle)}
         {!compact && (
-          <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap', ...(PAD ? { marginTop: 0, alignItems: 'center', minHeight: RULE } : {}) }}>
             {task.priority && (
               <span style={{
                 fontSize: 10,
                 padding: '1px 6px',
                 borderRadius: 8,
-                background: 'rgba(255,255,255,0.06)',
-                color: PRIORITY_COLORS[task.priority] || '#8b949e',
-                border: `1px solid ${PRIORITY_COLORS[task.priority] || '#30363d'}33`,
+                background: C.chip,
+                color: PRIORITY_COLORS[task.priority] || C.muted,
+                border: `1px solid ${PRIORITY_COLORS[task.priority] || C.border}33`,
               }}>
                 {task.priority}
               </span>
@@ -522,9 +591,9 @@ function TaskItem({ task, compact, now, onToggle, onDelete, onDescriptionUpdate,
                 fontSize: 10,
                 padding: '1px 6px',
                 borderRadius: 8,
-                background: 'rgba(88,166,255,0.1)',
-                color: '#58a6ff',
-                border: '1px solid rgba(88,166,255,0.2)',
+                background: C.accentSoft,
+                color: C.accent,
+                border: `1px solid ${C.accentLine}`,
               }}>
                 {task.session_tag}
               </span>
@@ -534,9 +603,9 @@ function TaskItem({ task, compact, now, onToggle, onDelete, onDescriptionUpdate,
                 fontSize: 10,
                 padding: '1px 6px',
                 borderRadius: 8,
-                background: 'rgba(240,136,62,0.1)',
-                color: '#f0883e',
-                border: '1px solid rgba(240,136,62,0.2)',
+                background: C.warnSoft,
+                color: C.warn,
+                border: `1px solid ${C.warnLine}`,
               }}>
                 in progress
               </span>
@@ -544,7 +613,7 @@ function TaskItem({ task, compact, now, onToggle, onDelete, onDescriptionUpdate,
           </div>
         )}
         {!compact && (
-          <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap', alignItems: 'center', ...(PAD ? { marginTop: 0, minHeight: RULE } : {}) }}>
             {shownSessions.map(s => (
               <SessionBadge key={s.id} session={s} now={now} onOpen={(session) => onOpenSession(task, session)} />
             ))}
@@ -557,7 +626,7 @@ function TaskItem({ task, compact, now, onToggle, onDelete, onDescriptionUpdate,
               type="button"
               onClick={() => setPickerOpen(v => !v)}
               title="Attach or detach sessions"
-              style={{ ...chipButtonStyle, borderStyle: 'dashed', color: pickerOpen ? '#58a6ff' : '#8b949e' }}
+              style={{ ...chipButtonStyle, borderStyle: 'dashed', color: pickerOpen ? C.accent : C.muted }}
             >
               {pickerOpen ? 'done' : '+ session'}
             </button>
@@ -570,12 +639,13 @@ function TaskItem({ task, compact, now, onToggle, onDelete, onDescriptionUpdate,
         style={{
           background: 'none',
           border: 'none',
-          color: '#8b949e',
+          color: C.muted,
           cursor: 'pointer',
           fontSize: 14,
           padding: '0 4px',
           opacity: 0.5,
           flexShrink: 0,
+          ...(PAD ? { lineHeight: `${RULE}px` } : {}),
         }}
         onMouseEnter={e => e.target.style.opacity = 1}
         onMouseLeave={e => e.target.style.opacity = 0.5}
@@ -796,16 +866,17 @@ function TasksPanel() {
       {/* Header */}
       <div style={{
         padding: '12px 12px 8px',
-        borderBottom: '1px solid rgba(255,255,255,0.06)',
+        borderBottom: `1px solid ${H.divider}`,
         flexShrink: 0,
+        ...(PAD ? { background: '#141414', boxShadow: '0 2px 4px rgba(0,0,0,0.3)', position: 'relative', zIndex: 1 } : {}),
       }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: '#f0f6fc', marginBottom: 8, display: 'flex', alignItems: 'center' }}>
-          <span>
+        <div style={{ fontSize: 14, fontWeight: 600, color: H.strong, marginBottom: 8, display: 'flex', alignItems: 'center' }}>
+          <span style={PAD ? { letterSpacing: '0.18em', textTransform: 'uppercase', fontFamily: '"Avenir Next Condensed", "Arial Narrow", sans-serif' } : undefined}>
             Tasks
             {/* Pending plus in-progress, so "open" — list_tasks' word for the same set. Labelled
                 "pending", it disagreed with the pending chip whenever a task was in progress. */}
             {inScope.length > 0 && (
-              <span style={{ fontSize: 12, color: '#8b949e', fontWeight: 400, marginLeft: 6 }}>
+              <span style={{ fontSize: 12, color: H.muted, fontWeight: 400, marginLeft: 6, letterSpacing: 'normal', textTransform: 'none' }}>
                 {inScope.filter(t => t.status !== 'done').length} open
               </span>
             )}
@@ -820,13 +891,16 @@ function TasksPanel() {
                 : 'No project is selected in the rail, so every task shows. Select one to narrow the list.'}
             style={{
               ...chipButtonStyle,
+              background: H.chip,
+              color: H.muted,
+              border: `1px solid ${H.border}`,
               marginLeft: 'auto',
               whiteSpace: 'nowrap',
               fontWeight: 400,
               ...(projectOnly ? {
-                background: scoped ? '#58a6ff' : 'rgba(88,166,255,0.1)',
-                color: scoped ? '#fff' : '#58a6ff',
-                border: '1px solid rgba(88,166,255,0.4)',
+                background: scoped ? H.accent : H.accentSoft,
+                color: scoped ? H.onAccent : H.accent,
+                border: `1px solid ${H.accentEdge}`,
               } : {}),
             }}
           >
@@ -838,7 +912,7 @@ function TasksPanel() {
               marginLeft: 6,
               background: 'none',
               border: 'none',
-              color: compactView ? '#58a6ff' : '#8b949e',
+              color: compactView ? H.accent : H.muted,
               cursor: 'pointer',
               fontSize: 14,
               padding: '0 2px',
@@ -862,8 +936,8 @@ function TasksPanel() {
                 border: 'none',
                 borderRadius: 4,
                 cursor: 'pointer',
-                background: filter === s ? '#58a6ff' : 'rgba(255,255,255,0.06)',
-                color: filter === s ? '#fff' : '#8b949e',
+                background: filter === s ? H.accent : H.chip,
+                color: filter === s ? H.onAccent : H.muted,
               }}
             >
               {s}
@@ -880,10 +954,10 @@ function TasksPanel() {
               width: '100%',
               padding: '4px 8px',
               fontSize: 11,
-              background: '#0d1117',
-              border: '1px solid #30363d',
+              background: H.field,
+              border: `1px solid ${H.border}`,
               borderRadius: 4,
-              color: '#c9d1d9',
+              color: H.text,
               cursor: 'pointer',
             }}
           >
@@ -894,18 +968,18 @@ function TasksPanel() {
       </div>
 
       {notice && (
-        <div style={{ padding: '6px 12px', fontSize: 11, color: '#f85149', borderBottom: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
+        <div style={{ padding: '6px 12px', fontSize: 11, color: C.danger, borderBottom: `1px solid ${C.divider}`, flexShrink: 0 }}>
           {notice}
         </div>
       )}
 
       {/* Task list */}
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      <div style={{ flex: 1, overflowY: 'auto', ...(PAD ? PAPER_STYLE : {}) }}>
         {filtered.length === 0 ? (
           <div style={{
             padding: 24,
             textAlign: 'center',
-            color: '#8b949e',
+            color: C.muted,
             fontSize: 13,
           }}>
             {tasks.length === 0

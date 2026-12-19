@@ -236,6 +236,35 @@ the place on screen.
   Tests: `test/unit/project-layout.test.js`, the ⊞ cases at the end of `context-views.test.js`,
   and the `setOn` and ⌘O cases in `overview-mode.test.js`.
 
+### Desktop apps (`public/js/desktop-apps.js`)
+
+A Mac-style bar along the bottom of the Desktop holds the **desktop apps**: the enabled mods whose
+manifest declares `desktopApp` (`ModManager.getDesktopApps()`; see [mods.md](mods.md#desktop-apps)).
+Tasks is the only one so far. The session icons stay the desktop's own; an app is never one of them.
+
+- **Clicking an app splits the desktop.** The icons keep the left and re-flow to fit; the app's page
+  takes the right; `#desktop-divider`, there only while an app is open, is dragged to set both
+  widths (the app gets 20–80%). Clicking the open app again closes it. Which app is open is this
+  window's alone, in memory, and its page stays loaded while the desktop is down, so the desktop
+  comes back with it as you left it. An app whose mod is switched off closes.
+- **The bar resizes from its top edge**, and its icons scale with it (28–96px).
+- **Right-clicking the bar** offers to show it under the terminal on Tabs as well, for any selected
+  project with no overview grid up. There a click puts the project on its Desktop with that app
+  open; it never closes it.
+- **Layout.** The bar (`#desktop-dock`), the app (`#desktop-app`) and the divider hang off
+  `#terminals` beside `#project-desktop`, whose own DOM is untouched. Three variables on
+  `#terminals` place them: `--ds-dock-h` (the bar's strip, where it is on screen), which
+  `#project-desktop` ends above; `--ds-desktop-app-w`, which it ends left of; and
+  `--ds-tabs-dock-h`, the room every `.terminal-container` leaves at its bottom. That last one is
+  set whenever the bar is on Tabs *and stays set while the desktop covers the terminal*, so raising
+  the desktop never resizes the terminal under it, which would redraw the agent's screen twice.
+- **Preferences, not places:** the size (`deepsteve-desktop-bar-size`), the split
+  (`deepsteve-desktop-app-split`) and the Tabs switch (`deepsteve-desktop-bar-on-tabs`) are
+  browser-wide `localStorage`.
+- It imports nothing but `storage-namespace.js`; app.js injects the rest and calls `render()` from
+  the end of every filter pass, from the desktop going up or down, and from overview toggling.
+  Tests: `test/unit/desktop-apps.test.js`, and `desktop-app-frames.test.js` for mod-manager's half.
+
 ## Client-side storage
 
 - **Two-tier session storage**: `TabSessions` (sessionStorage) is the authoritative per-tab source that survives page refresh. `SessionStore` (localStorage) is for cross-tab/window coordination (orphan detection, restore modal). **Every mutation of both goes through the single write facade `public/js/session-stores.js` (#385) — `SessionStores.add/remove/rename/reorder` write both stores in one call, so they can't drift; app.js never mutates either store's session list by hand.** `TabSessions` now lives inside that module (unexported), so it can only be written via the facade; reads use `getTabSessions()` / `SessionStore.getWindowSessions()`. The facade owns *dual* writes and *all* `TabSessions` writes (incl. the TabSessions-only `updateId`/`setClaudeSessionId`/`clearTabSessions`/`addTabOnly`); `SessionStore`'s standalone window/pref writes (`addRecentDir`, `touchWindow`, `claimSessions`, dir-picker prefs) have no `TabSessions` twin and stay direct.

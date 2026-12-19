@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <clipPath id="sheet"><rect x="11" y="4" width="42" height="56" rx="2.5"/></clipPath>
+  </defs>
+  <!-- the pages under the top sheet -->
+  <rect x="12.5" y="6" width="42" height="56" rx="2.5" fill="#d9c98a"/>
+  <g clip-path="url(#sheet)">
+    <rect x="11" y="4" width="42" height="56" fill="#f7ebab"/>
+    <g stroke="#8fb9cc" stroke-width="1">
+      <line x1="11" y1="22.5" x2="53" y2="22.5"/>
+      <line x1="11" y1="27.5" x2="53" y2="27.5"/>
+      <line x1="11" y1="32.5" x2="53" y2="32.5"/>
+      <line x1="11" y1="37.5" x2="53" y2="37.5"/>
+      <line x1="11" y1="42.5" x2="53" y2="42.5"/>
+      <line x1="11" y1="47.5" x2="53" y2="47.5"/>
+      <line x1="11" y1="52.5" x2="53" y2="52.5"/>
+    </g>
+    <g stroke="#d4503e" stroke-width="0.8">
+      <line x1="19.4" y1="15" x2="19.4" y2="60"/>
+      <line x1="21" y1="15" x2="21" y2="60"/>
+    </g>
+    <!-- writing on the first lines -->
+    <g stroke="#1f4e8c" stroke-width="1.4" stroke-linecap="round" fill="none">
+      <path d="M24 21 q3 -2.5 6 0 t6 0 t5 0"/>
+      <path d="M24 26 q3 -2.5 6 0 t6 0"/>
+    </g>
+    <rect x="11" y="4" width="42" height="11" fill="#151515"/>
+    <g stroke="#cdb46a" stroke-width="0.7">
+      <line x1="14" y1="7.5" x2="24" y2="7.5"/>
+      <line x1="14" y1="9.5" x2="24" y2="9.5"/>
+      <line x1="14" y1="11.5" x2="24" y2="11.5"/>
+      <line x1="40" y1="7.5" x2="50" y2="7.5"/>
+      <line x1="40" y1="9.5" x2="50" y2="9.5"/>
+      <line x1="40" y1="11.5" x2="50" y2="11.5"/>
+    </g>
+    <rect x="27" y="8" width="10" height="3" rx="0.5" fill="#cdb46a"/>
+  </g>
+  <rect x="11" y="4" width="42" height="56" rx="2.5" fill="none" stroke="#000" stroke-opacity="0.25"/>
+</svg>

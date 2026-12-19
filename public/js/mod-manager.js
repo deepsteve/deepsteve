@@ -131,10 +131,14 @@ const CALLBACKS = {
   wsReconnected: [],     // [{modId, cb}] — fired when any session WS reconnects
 };
 
-/** Drop every subscription `modId` registered, of every kind. */
-function forgetCallbacks(modId) {
+/**
+ * Drop every subscription `owner` registered, of every kind. A page's owner is its mod id, except
+ * a desktop app's page (desktopAppOwner), which runs beside the same mod's panel: each drops only
+ * its own, so closing the desktop app cannot deafen the panel, nor the panel's reload the app.
+ */
+function forgetCallbacks(owner) {
   for (const kind of Object.keys(CALLBACKS)) {
-    CALLBACKS[kind] = CALLBACKS[kind].filter(e => e.modId !== modId);
+    CALLBACKS[kind] = CALLBACKS[kind].filter(e => (e.owner || e.modId) !== owner);
   }
 }
 
@@ -2389,6 +2393,61 @@ function openApp(id) {
   if (mod) _toggleModView(mod)();
 }
 
+// ─── Desktop apps ──────────────────────────────────────────────────────────────────────────
+//
+// A desktop app is a mod with `"desktopApp"` in its manifest: an icon on the bar along the bottom
+// of a project's Desktop, which opens the mod's page beside the session icons (desktop-apps.js
+// draws the bar and the split). Like `app`, the field is additive and reaches the client with no
+// server change. The page is the mod's own entry with `?desktop=1`, so it can tell where it is
+// (Tasks draws itself as a legal pad there), bridged as the mod itself under an owner of its own.
+
+const desktopAppOwner = (modId) => `${modId}#desktop`;
+const desktopFrames = new Map();   // modId → the desktop app's iframe, while one is open
+
+/** The enabled desktop apps, in manifest order: `{ id, label, icon }`, icon a URL or null. */
+function getDesktopApps() {
+  return allMods
+    .filter(m => m.desktopApp && m.type !== 'skill' && m.entry && m.compatible !== false && enabledMods.has(m.id))
+    .map(m => {
+      const icon = typeof m.desktopApp === 'object' && typeof m.desktopApp.icon === 'string' ? m.desktopApp.icon : null;
+      return {
+        id: m.id,
+        label: m.toolbar?.label || m.name,
+        icon: icon ? `/mods/${encodeURIComponent(m.id)}/${icon.split('/').map(encodeURIComponent).join('/')}` : null,
+      };
+    });
+}
+
+const _desktopAppSrc = (mod) => `/mods/${mod.id}/${mod.entry || 'index.html'}?desktop=1&v=${Date.now()}`;
+
+/** A desktop app's page, for desktop-apps.js to place. Null for a mod that is not one. */
+function createDesktopAppFrame(modId) {
+  const mod = allMods.find(m => m.id === modId);
+  if (!mod || !getDesktopApps().some(a => a.id === modId)) return null;
+  releaseDesktopAppFrame(modId);
+  const iframeEl = document.createElement('iframe');
+  iframeEl.src = _desktopAppSrc(mod);
+  iframeEl.setAttribute('sandbox', MOD_SANDBOX);
+  if (mod.permissions?.length) iframeEl.setAttribute('allow', mod.permissions.join('; '));
+  iframeEl.title = getDesktopApps().find(a => a.id === modId).label;
+  // Every load is a new realm: drop what the last one subscribed, then bridge this one.
+  iframeEl.addEventListener('load', () => {
+    forgetCallbacks(desktopAppOwner(modId));
+    _injectBridgeAPI(iframeEl, modId, null, desktopAppOwner(modId));
+  });
+  desktopFrames.set(modId, iframeEl);
+  return iframeEl;
+}
+
+/** Take a desktop app's page down, and with it every subscription it held. */
+function releaseDesktopAppFrame(modId) {
+  const iframeEl = desktopFrames.get(modId);
+  if (!iframeEl) return;
+  desktopFrames.delete(modId);
+  iframeEl.remove();
+  forgetCallbacks(desktopAppOwner(modId));
+}
+
 /**
  * Draw the Apps section into the projects rail, above `Projects`. Mirrors project-mods.js's
  * appendRailRows() — including the "no rows, no empty wrapper" early return, which is also
@@ -3618,8 +3677,11 @@ function isModActive() {
  * Inject the deepsteve bridge API into a mod iframe.
  * @param {HTMLIFrameElement} iframeEl - The iframe element
  * @param {string} modId - The mod ID that owns this iframe
+ * @param {string} [tabInstanceId] - A mod tab's own id, for getTabInstanceId()
+ * @param {string} [owner] - Who its subscriptions belong to, for forgetCallbacks(). The mod id,
+ *   except for a desktop app's page (desktopAppOwner).
  */
-function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
+function _injectBridgeAPI(iframeEl, modId, tabInstanceId, owner = modId) {
   try {
     // A mod iframe is same-origin but a separate JS realm, so it has its own untouched
     // window.fetch — which is why the inbox panel could 401 on every poll for half an hour
@@ -3669,7 +3731,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         return activeView?.id === modId ? isQuietMode() : false;
       },
       onExcursionChanged(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.excursionChanged.push(entry);
         try { cb(getExcursion(modId)); } catch {}
         return () => {
@@ -3686,7 +3748,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         };
       },
       onSessionsChanged(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.session.push(entry);
         try { cb(hooks.getSessions()); } catch {}
         return () => {
@@ -3700,7 +3762,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         return getActiveSessionIdFn ? getActiveSessionIdFn() : null;
       },
       onActiveSessionChanged(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.activeSession.push(entry);
         // Fire immediately with current value
         if (getActiveSessionIdFn) {
@@ -3711,7 +3773,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         };
       },
       onUserActivity(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.userActivity.push(entry);
         return () => {
           CALLBACKS.userActivity = CALLBACKS.userActivity.filter(e => e !== entry);
@@ -3741,7 +3803,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         return mod ? _loadModSettings(mod) : {};
       },
       onSettingsChanged(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.settings.push(entry);
         // Fire immediately with current values
         const mod = allMods.find(m => m.id === modId);
@@ -3751,7 +3813,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         };
       },
       onTasksChanged(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.task.push(entry);
         // Fire immediately with current tasks from server
         fetch('/api/tasks').then(r => r.json()).then(data => {
@@ -3762,7 +3824,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         };
       },
       onScheduledTasksChanged(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.scheduledTask.push(entry);
         // Fire immediately with the full current state from the server
         fetch('/api/scheduled-tasks').then(r => r.json()).then(data => {
@@ -3775,7 +3837,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
       // --- Shared contexts / groups (#526) ---
       // The named groups the panel scopes by ARE the Context View's contexts.
       onContextsChanged(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.context.push(entry);
         // Fire immediately with the current list from the server.
         fetch('/api/contexts').then(r => r.json()).then(d => {
@@ -3786,7 +3848,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         };
       },
       onActiveContextChanged(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.activeContext.push(entry);
         // Fire immediately with the current active context id.
         if (getActiveContextIdFn) { try { cb(getActiveContextIdFn()); } catch {} }
@@ -3798,7 +3860,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         if (setActiveContextFn) setActiveContextFn(id || null);
       },
       onAgentChatChanged(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.agentChat.push(entry);
         // Fire immediately with current data from server
         fetch('/api/agent-chat').then(r => r.json()).then(d => {
@@ -3809,63 +3871,63 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId) {
         };
       },
       onBrowserEvalRequest(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.browserEval.push(entry);
         return () => {
           CALLBACKS.browserEval = CALLBACKS.browserEval.filter(e => e !== entry);
         };
       },
       onBrowserConsoleRequest(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.browserConsole.push(entry);
         return () => {
           CALLBACKS.browserConsole = CALLBACKS.browserConsole.filter(e => e !== entry);
         };
       },
       onScreenshotCaptureRequest(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.screenshotCapture.push(entry);
         return () => {
           CALLBACKS.screenshotCapture = CALLBACKS.screenshotCapture.filter(e => e !== entry);
         };
       },
       onScreenshotEvent(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.screenshotEvent.push(entry);
         return () => {
           CALLBACKS.screenshotEvent = CALLBACKS.screenshotEvent.filter(e => e !== entry);
         };
       },
       onSceneUpdateRequest(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.sceneUpdate.push(entry);
         return () => {
           CALLBACKS.sceneUpdate = CALLBACKS.sceneUpdate.filter(e => e !== entry);
         };
       },
       onSceneQueryRequest(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.sceneQuery.push(entry);
         return () => {
           CALLBACKS.sceneQuery = CALLBACKS.sceneQuery.filter(e => e !== entry);
         };
       },
       onSceneSnapshotRequest(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.sceneSnapshot.push(entry);
         return () => {
           CALLBACKS.sceneSnapshot = CALLBACKS.sceneSnapshot.filter(e => e !== entry);
         };
       },
       onBabyBrowserRequest(cb) {
-        const entry = { modId, tabInstanceId, cb };
+        const entry = { modId, owner, tabInstanceId, cb };
         CALLBACKS.babyBrowser.push(entry);
         return () => {
           CALLBACKS.babyBrowser = CALLBACKS.babyBrowser.filter(e => e !== entry);
         };
       },
       onWSReconnected(cb) {
-        const entry = { modId, cb };
+        const entry = { modId, owner, cb };
         CALLBACKS.wsReconnected.push(entry);
         return () => {
           CALLBACKS.wsReconnected = CALLBACKS.wsReconnected.filter(e => e !== entry);
@@ -3929,6 +3991,10 @@ function handleModChanged(modId) {
 
     panelEntry.iframe.src = panelEntry.iframe.src.replace(/(\?v=\d+)?$/, `?v=${Date.now()}`);
   }
+  // An open desktop app shows the new code too. Its load listener re-bridges it.
+  const desktopFrame = desktopFrames.get(modId);
+  const mod = allMods.find(m => m.id === modId);
+  if (desktopFrame && mod) desktopFrame.src = _desktopAppSrc(mod);
 }
 
 /**
@@ -4011,6 +4077,10 @@ export const ModManager = {
   getApps,
   getHomeApp,
   openApp,
+  // Desktop apps (desktop-apps.js)
+  getDesktopApps,
+  createDesktopAppFrame,
+  releaseDesktopAppFrame,
   isExcursionActive,
   getExcursion,
   endExcursion,

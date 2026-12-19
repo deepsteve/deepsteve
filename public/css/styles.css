@@ -349,6 +349,9 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
 #project-desktop {
   position: absolute;
   inset: 0;
+  /* Room for the app bar under it and an open app beside it (desktop-apps.js). */
+  right: var(--ds-desktop-app-w, 0px);
+  bottom: var(--ds-dock-h, 0px);
   z-index: 13;
   box-sizing: border-box;
   overflow: auto;
@@ -466,6 +469,114 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
   flex-direction: column;
   justify-content: flex-end;
 }
+
+/* ── Desktop apps ─────────────────────────────────────────────────────────────────────────────
+   desktop-apps.js: a Mac-style bar of apps along the bottom of the desktop, and the open app
+   beside the session icons with a divider between them. All three hang off #terminals next to
+   #project-desktop, sized by three variables it sets: --ds-dock-h (the bar's strip, where it is
+   on screen), --ds-desktop-app-w (the open app's width, on the desktop) and --ds-tabs-dock-h (the
+   room a terminal leaves for the bar while the bar is on Tabs). --ds-dock-icon on the strip is
+   the icons' size, which dragging the strip's top edge changes. */
+#terminals { --ds-dock-h: 0px; --ds-tabs-dock-h: 0px; --ds-desktop-app-w: 0px; }
+#terminals > .terminal-container { bottom: var(--ds-tabs-dock-h); }
+#desktop-dock {
+  --ds-dock-icon: 44px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--ds-dock-h);
+  z-index: 13;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 4px;
+  background: var(--ds-bg-primary);
+}
+/* On Tabs it is a row under the terminal, below anything that covers the terminals. */
+#desktop-dock.on-tabs { z-index: 4; background: var(--ds-bg-secondary); border-top: 1px solid var(--ds-border); }
+#desktop-dock.hidden, #desktop-app.hidden, #desktop-divider.hidden { display: none; }
+.desktop-dock-grip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+.desktop-dock-grip:hover, #terminals.desktop-dragging .desktop-dock-grip { box-shadow: inset 0 2px 0 var(--ds-accent-blue); }
+.desktop-dock-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--ds-dock-icon) * 0.2);
+  padding: 5px 9px 2px;
+  border: 1px solid var(--ds-border);
+  border-radius: calc(var(--ds-dock-icon) * 0.3 + 5px);
+  background: color-mix(in srgb, var(--ds-bg-tertiary) 85%, transparent);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+.desktop-dock-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.desktop-dock-tile {
+  width: var(--ds-dock-icon);
+  height: var(--ds-dock-icon);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: calc(var(--ds-dock-icon) * 0.22);
+  overflow: hidden;
+  transition: transform 0.12s ease-out;
+}
+.desktop-dock-tile img { width: 100%; height: 100%; display: block; pointer-events: none; }
+.desktop-dock-tile.monogram {
+  border: 1px solid var(--ds-border);
+  background: var(--ds-bg-secondary);
+  color: var(--ds-text-primary);
+  font-size: calc(var(--ds-dock-icon) * 0.45);
+  font-weight: 600;
+}
+.desktop-dock-app:hover .desktop-dock-tile { transform: translateY(-2px); }
+.desktop-dock-app:focus-visible { outline: none; }
+.desktop-dock-app:focus-visible .desktop-dock-tile { box-shadow: 0 0 0 2px var(--ds-accent-blue); }
+/* The open app's dot, as on a Mac's dock. */
+.desktop-dock-dot { width: 4px; height: 4px; border-radius: 50%; }
+.desktop-dock-app.open .desktop-dock-dot { background: var(--ds-text-primary); }
+#desktop-app {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: var(--ds-dock-h);
+  width: var(--ds-desktop-app-w);
+  z-index: 13;
+  box-sizing: border-box;
+  border-left: 1px solid var(--ds-border);
+  background: var(--ds-bg-primary);
+}
+#desktop-app iframe { display: block; width: 100%; height: 100%; border: none; }
+#desktop-divider {
+  position: absolute;
+  top: 0;
+  bottom: var(--ds-dock-h);
+  right: calc(var(--ds-desktop-app-w) - 3px);
+  width: 6px;
+  z-index: 14;
+  cursor: col-resize;
+}
+#desktop-divider:hover, #terminals.desktop-dragging #desktop-divider { background: color-mix(in srgb, var(--ds-accent-blue) 55%, transparent); }
+/* A page in an iframe would swallow the pointer mid-drag. */
+#terminals.desktop-dragging { user-select: none; }
+#terminals.desktop-dragging iframe { pointer-events: none; }
 
 /* ── Task boards ──────────────────────────────────────────────────────────────────────────────
    The other superview (view-tasks.js), for a view with `tasks`. #view-tasks-tab takes the cards

@@ -50,6 +50,7 @@ import * as TabSlot from './tab-slot.js';
 import * as ViewCards from './view-cards.js';
 import * as ViewTasks from './view-tasks.js';
 import * as ProjectLayout from './project-layout.js';
+import * as DesktopApps from './desktop-apps.js';
 import { createOneLiners } from './one-liners.js';
 import * as DecisionMode from './decision-mode.js';
 import * as InlineDecisions from './inline-decisions.js';
@@ -5785,7 +5786,7 @@ async function init() {
     // hook that settles the filter re-derives the strip buttons and opens the pinned
     // ones. Deliberately not the rail rows: renderRail() pulls those itself, and
     // calling render() from inside applyFilter would re-enter it.
-    onContextViewApplied: () => { syncOverviewToContext(); refreshTabArrows(); ProjectMods.render(); ProjectViews.render(); TabSlot.render(); ViewCards.render(); ViewTasks.render(); ProjectLayout.render(); renderViewRows(); },
+    onContextViewApplied: () => { syncOverviewToContext(); refreshTabArrows(); ProjectMods.render(); ProjectViews.render(); TabSlot.render(); ViewCards.render(); ViewTasks.render(); ProjectLayout.render(); DesktopApps.render(); renderViewRows(); },
     // Project views (#726) narrow the selected project to one view's tabs. The filter, the
     // per-view last-tab memory and the reveal-on-focus all ask project-views.js.
     tabInView: (id, ctx) => ProjectViews.tabInView(id, ctx),
@@ -5948,8 +5949,8 @@ async function init() {
     showActiveTab: () => { if (activeId && getVisibleTabIds().includes(activeId)) switchTo(activeId); },
     setStripActive,
     beforeShow: () => { ViewCards.dismiss(); ViewTasks.dismiss(); },
-    // The ⊞ is lit exactly while the desktop is up.
-    onUpChanged: () => { renderViewRows(); paintLayoutButtons(); },
+    // The ⊞ is lit exactly while the desktop is up, and the app bar goes with it.
+    onUpChanged: () => { renderViewRows(); paintLayoutButtons(); DesktopApps.render(); },
     // Right-click on the desktop: an icon gets its tab's own menu, the empty space "New …".
     // An agent's icon is named with its Summary, so its Rename sets the Custom Label (which
     // the Summary shows first); any other icon is named with its tab, and renames the tab.
@@ -5973,6 +5974,17 @@ async function init() {
       body: JSON.stringify(body),
     }).catch(() => { /* this window already shows the choice; the next settings message re-seeds */ }),
     onLayoutChanged: () => paintLayoutButtons(),
+  });
+  // The app bar along the bottom of a desktop, and the app it opens beside the icons. On Tabs
+  // too, under the terminal, once its right-click has put it there.
+  DesktopApps.init({
+    apps: () => ModManager.getDesktopApps(),
+    createFrame: (id) => ModManager.createDesktopAppFrame(id),
+    releaseFrame: (id) => ModManager.releaseDesktopAppFrame(id),
+    getActiveContext: () => (DecisionMode.isDecisionModeActive() ? null : superviewContext()),
+    isDesktopUp: () => ProjectLayout.isUp(),
+    isOverview: () => isOverviewActive(),
+    openDesktop: () => ProjectLayout.setLayout('desktop'),
   });
   // View rows: the footer under the monitor and the header on top of the terminal, for a tab in
   // a view that names one. Both describe the tab you are looking at, so they share the answer to
@@ -6285,7 +6297,7 @@ async function init() {
       return id && info ? overviewPlaceKey({ id, ...info }) : id;
     },
     // Switched on by its own key or off by its ×: the project's layout changed with it.
-    onToggled: () => { if (isOverviewActive()) ProjectLayout.onOverviewOn(); paintLayoutButtons(); },
+    onToggled: () => { if (isOverviewActive()) ProjectLayout.onOverviewOn(); paintLayoutButtons(); DesktopApps.render(); },
     fitTerminals: (ids) => {
       for (const id of ids) {
         const s = sessions.get(id);
