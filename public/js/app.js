@@ -19,6 +19,7 @@ import { SessionStore } from './session-store.js';
 import { SessionStores, getTabSessions } from './session-stores.js';
 import { WindowManager } from './window-manager.js';
 import { TabManager, getDefaultTabName, initTabArrows, refreshTabArrows } from './tab-manager.js';
+import { pageTitle } from './page-title.js';
 import { createTerminal, setupTerminalIO, fitTerminal, resizeTerminal, observeTerminalResize, measureTerminalSize, updateTerminalTheme, installTerminalWheelGuard } from './terminal.js';
 import { createWebSocket } from './ws-client.js';
 import { createConnectionTracker } from './connection-status.js';
@@ -420,12 +421,7 @@ window.addEventListener('focus', () => {
 });
 
 function updateTitle() {
-  const count = [...sessions.values()].filter(s => s.hasUnseenActivity).length;
-  // A leading "?" while any session is showing a dialog: the browser tab's title is what
-  // you see from another tab or app, and "(3)" alone cannot say whether one of the three
-  // is waiting on a decision.
-  const asking = [...sessions.values()].some(s => s.asking);
-  document.title = `${asking ? '? ' : ''}${count > 0 ? `(${count}) ` : ''}deepsteve`;
+  document.title = pageTitle(sessions.values(), s => s.name || getDefaultTabName(s.cwd));
 }
 
 // The #empty-state welcome screen covers the terminal area both when there are no
@@ -567,6 +563,8 @@ function syncProjectAgentRows() {
  */
 function notifyTabsChanged() {
   ModManager.notifySessionsChanged(getSessionList());
+  // The title names a tab that is asking, so a rename or a close has to reach it too.
+  updateTitle();
   syncProjectAgentRows();
   // Before the context filter: it reads DecisionMode as its suspend switch, and a closed
   // decision tab must be resolved (next decision, or the empty inbox) before it settles.
