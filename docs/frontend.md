@@ -19,11 +19,24 @@ Cmd+K opens a command palette for keyboard-driven access to tabs, settings, and 
 ## Hash Commands (`public/js/hash-commands.js`)
 
 `#` typed at the start of an empty input line opens a client-side palette (`#terminal`, `#tab`,
-`#close`, `#autonomous`, `#settings`, `#mods`) that runs in the browser with no PTY round-trip
+`#close`, `#autonomous`, `#settings`, `#mods`, `#set_macro`, `#delete_macro`) that runs in the browser with no PTY round-trip
 (`#autonomous` asks the server to send a prompt; see [sessions.md](sessions.md#autonomous)). Setting:
 `hashCommandsEnabled` (default `true`). It hooks `term.onData` through `beforeSend`, so the
 keystroke is consumed rather than forwarded — which is why getting the "is the line empty?"
 question right matters: a wrong yes makes a literal `#` untypeable.
+
+**Macros** (`public/js/macros.js`) are hash commands the user defines. `#set_macro <name> {code}`
+saves one (or replaces it), `#<name>` runs it, `#delete_macro <name>` removes it.
+
+- The code is JavaScript, run in the browser window it was entered in as the body of an async
+  function, with the page's own authority. `await` and `import()` work; the braces are optional.
+- The name is one word, stored lowercase, and can't be a built-in's.
+- Code is compiled before it is saved. A refused definition keeps the palette open with the
+  reason, so nothing typed is lost. An error while running shows as a toast and in the console.
+- Code can be pasted, line breaks included, into the open palette or as a whole
+  `#set_macro …` line. Any other bracketed paste starting with `#` still goes to the agent.
+- They live in the `macros` setting, so every window has them. `PUT` and `DELETE
+  /api/macros/:name` change one at a time.
 
 **Activation ANDs two signals, and neither can be dropped (#634).**
 

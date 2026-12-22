@@ -1,6 +1,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert');
-const { httpGet, httpPost } = require('../helpers/ws-client');
+const { httpGet, httpPost, BASE_URL, AUTH_TOKEN } = require('../helpers/ws-client');
 
 describe('Settings API', () => {
   it('POST /api/settings updates a setting', async () => {
@@ -43,5 +43,24 @@ describe('Settings API', () => {
     const clean = await httpPost('/api/settings', { enabledAgents: original });
     assert.strictEqual(clean.warnings, undefined, 'clean saves must not grow a warnings key');
     assert.deepStrictEqual((await httpGet('/api/settings')).enabledAgents, original);
+  });
+
+  it('PUT and DELETE /api/macros/:name change one macro and leave the rest', async () => {
+    const send = (method, name, body) => fetch(`${BASE_URL}/api/macros/${name}`, {
+      method, headers: { Authorization: `Bearer ${AUTH_TOKEN}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+    });
+    const macros = async () => (await httpGet('/api/settings')).macros;
+    assert.strictEqual((await send('PUT', 'one', { code: '1' })).status, 200);
+    assert.strictEqual((await send('PUT', 'two', { code: '2' })).status, 200);
+    assert.strictEqual((await send('PUT', 'one', { code: '3' })).status, 200);
+    assert.deepStrictEqual(await macros(), [{ name: 'one', code: '3' }, { name: 'two', code: '2' }]);
+
+    assert.strictEqual((await send('PUT', 'Bad.Name', { code: '1' })).status, 400);
+    assert.strictEqual((await send('PUT', 'empty', { code: ' ' })).status, 400);
+    assert.strictEqual((await send('DELETE', 'nope')).status, 404);
+
+    assert.strictEqual((await send('DELETE', 'one')).status, 200);
+    assert.strictEqual((await send('DELETE', 'two')).status, 200);
+    assert.deepStrictEqual(await macros(), []);
   });
 });

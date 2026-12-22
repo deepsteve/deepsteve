@@ -83,6 +83,9 @@ async function setup({ screen = [], term: givenTerm = null } = {}) {
     openSettings: () => calls.push(['settings']),
     openMods: () => calls.push(['mods']),
     markAutonomous: () => calls.push(['autonomous']),
+    setMacro: (m) => calls.push(['set_macro', m.name, m.code]),
+    deleteMacro: (name) => calls.push(['delete_macro', name]),
+    runMacro: (m) => calls.push(['run', m.name, m.code]),
     focusTerminal: () => {},  // deactivate() calls this
   });
 
@@ -169,6 +172,7 @@ test('Tab completes the highlighted command and runs nothing', async () => {
 test('Tab after an arrow completes the command the arrow picked', async () => {
   const { calls, key, type } = await setup();
   type('#te');
+  key('\x1b[B');            // #delete_macro, whose name has "te" in it
   key('\x1b[B');            // highlight #autonomous
   key('\t');
   assert.deepStrictEqual(calls, []);
@@ -513,4 +517,93 @@ test('dismiss on a closed palette is a no-op', async () => {
   const { mod, key } = await setup();
   mod.dismiss();
   assert.strictEqual(key('#'), true);
+});
+
+// ------------------------------------------------------------------- macros
+
+test('#set_macro saves the name and the code, spaces and all', async () => {
+  const { calls, key, type } = await setup();
+  type('#set_macro Hello_World { alert("a  b") }');
+  key('\r');
+  assert.deepStrictEqual(calls, [['set_macro', 'hello_world', '{ alert("a  b") }']]);
+});
+
+for (const [why, line] of [
+  ['no name', '#set_macro '],
+  ['a name but no code', '#set_macro hello'],
+  ['code but no name', '#set_macro { alert(1) }'],
+  ['a built-in name', '#set_macro close { alert(1) }'],
+  ['a name with symbols', '#set_macro a.b { alert(1) }'],
+  ['code that does not parse', '#set_macro hello { alert( }'],
+]) {
+  test(`#set_macro with ${why} is refused, and the line stays up to be fixed`, async () => {
+    const { calls, key, type } = await setup();
+    type(line);
+    key('\r');
+    assert.deepStrictEqual(calls, []);
+    assert.strictEqual(key('x'), true, 'the palette is still open');
+  });
+}
+
+test('a refused definition can be corrected and saved', async () => {
+  const { calls, key, type } = await setup();
+  type('#set_macro hello { alert(1');
+  key('\r');
+  type(') }');
+  key('\r');
+  assert.deepStrictEqual(calls, [['set_macro', 'hello', '{ alert(1) }']]);
+});
+
+test('a macro runs by name, and a longer name does not shadow it', async () => {
+  const { mod, calls, key, type } = await setup();
+  mod.setMacros([{ name: 'hello_world', code: '1' }, { name: 'hello', code: '2' }]);
+  type('#hello');
+  key('\r');
+  type('#hello_w');
+  key('\r');
+  assert.deepStrictEqual(calls, [['run', 'hello', '2'], ['run', 'hello_world', '1']]);
+});
+
+test('#delete_macro takes a macro that exists, and refuses one that does not', async () => {
+  const { mod, calls, key, type } = await setup();
+  mod.setMacros([{ name: 'hello', code: '1' }]);
+  type('#delete_macro nope');
+  key('\r');
+  assert.deepStrictEqual(calls, []);
+  key('\x1b');
+  type('#delete_macro #hello');
+  key('\r');
+  assert.deepStrictEqual(calls, [['delete_macro', 'hello']]);
+});
+
+test('code pasted into the open palette keeps its line breaks and waits for Enter', async () => {
+  const { calls, key, type } = await setup();
+  type('#set_macro hello ');
+  key('\x1b[200~{\r  // one\r  alert(1);\r}\r\x1b[201~');
+  assert.deepStrictEqual(calls, []);
+  key('\r');
+  assert.deepStrictEqual(calls, [['set_macro', 'hello', '{\n  // one\n  alert(1);\n}']]);
+});
+
+test('a whole definition pasted into an agent tab opens the palette', async () => {
+  const { calls, key } = await setup();
+  assert.strictEqual(key('\x1b[200~#set_macro hello {\r  alert(1);\r}\x1b[201~'), true);
+  assert.deepStrictEqual(calls, []);
+  key('\r');
+  assert.deepStrictEqual(calls, [['set_macro', 'hello', '{\n  alert(1);\n}']]);
+});
+
+test('any other bracketed paste starting with # goes to the agent', async () => {
+  const { calls, key } = await setup();
+  assert.strictEqual(key('\x1b[200~#close the door\x1b[201~'), false);
+  assert.deepStrictEqual(calls, []);
+});
+
+test('runMacro awaits, with or without braces, and rejects with what the code threw', async () => {
+  const { runMacro } = await import('../../public/js/macros.js');
+  globalThis.macroRan = [];
+  await runMacro({ name: 'a', code: '{ macroRan.push(await Promise.resolve(1)) }' });
+  await runMacro({ name: 'b', code: 'macroRan.push(2) // trailing comment' });
+  assert.deepStrictEqual(globalThis.macroRan, [1, 2]);
+  await assert.rejects(runMacro({ name: 'c', code: 'throw new Error("no")' }), /no/);
 });

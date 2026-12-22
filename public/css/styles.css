@@ -2305,7 +2305,8 @@ kbd {
 
 /* Hash Commands (#) autocomplete */
 .hash-command-popup { position: absolute; bottom: 8px; left: 16px; right: 16px; max-width: 420px; background: var(--ds-bg-secondary); border: 1px solid var(--ds-border); border-radius: 6px; box-shadow: 0 4px 20px var(--ds-shadow); z-index: 200; display: flex; flex-direction: column; font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace; overflow: hidden; }
-.hash-command-input { padding: 10px 14px; border-bottom: 1px solid var(--ds-border); font-size: 14px; color: var(--ds-text-bright); white-space: pre; line-height: 1.4; }
+.hash-command-input { padding: 10px 14px; border-bottom: 1px solid var(--ds-border); font-size: 14px; color: var(--ds-text-bright); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; line-height: 1.4; }
+.hash-command-problem { padding: 6px 14px; font-size: 12px; color: var(--ds-accent-red); overflow-wrap: anywhere; }
 .hash-command-prefix { color: var(--ds-accent-green); font-weight: 600; }
 .hash-command-name-highlight { color: var(--ds-accent-green); }
 .hash-command-cursor { display: inline-block; width: 7px; height: 16px; background: var(--ds-text-bright); vertical-align: text-bottom; animation: hash-cursor-blink 1s step-end infinite; margin-left: 1px; }

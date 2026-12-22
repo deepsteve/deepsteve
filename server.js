@@ -687,6 +687,10 @@ const AGENT_CATALOG = [
 
 const AGENT_TYPES = AGENT_CATALOG.map(a => a.id);
 
+// A macro's name is typed as a # command, so it is one lowercase word.
+const MACRO_NAME_RE = /^[a-z][a-z0-9_-]{0,63}$/;
+const isMacro = (m) => !!m && MACRO_NAME_RE.test(m.name) && typeof m.code === 'string' && !!m.code.trim();
+
 const SETTINGS_SCHEMA = [
   { name: 'shellProfile',               type: 'string',  default: '~/.zshrc' },
   { name: 'maxIssueTitleLength',        type: 'number',  default: 25, clamp: [10, 200] },
@@ -734,6 +738,14 @@ const SETTINGS_SCHEMA = [
   { name: 'cmdTabSwitchHoldMs',         type: 'number',  default: 1000, clamp: [0, Infinity], fallback: 0 },
   { name: 'commandPaletteEnabled',      type: 'boolean', default: true },
   { name: 'hashCommandsEnabled',        type: 'boolean', default: true },
+  // The user's own # commands (docs/frontend.md): JavaScript each browser runs when its name
+  // is entered. `#set_macro` and `#delete_macro` go through /api/macros/:name, which changes
+  // one entry, so a window with an old list can't drop another window's macro.
+  { name: 'macros',                     type: 'custom',  default: [],
+    sanitize: (raw) => (Array.isArray(raw) && raw.every(isMacro)
+      ? [...new Map(raw.map(m => [m.name, { name: m.name, code: m.code }])).values()]
+      : null),
+    logValue: v => v.map(m => m.name).join(',') || '(none)' },
   // Browser notifications only for a session showing a dialog, never for a finished turn.
   // Read by the client; the daemon's part is the `asking` field it computes regardless.
   { name: 'notifyOnlyWhenAsking',       type: 'boolean', default: false },
@@ -5139,6 +5151,29 @@ app.post('/api/settings', (req, res) => {
   // `warnings` rides along only when something was pruned/rejected; a later
   // read-modify-write POST echoing it back is harmless (not in the schema).
   res.json(warnings.length ? { ...settings, warnings } : settings);
+});
+
+// --- Macros: the user's own # commands ---
+
+function saveMacros(macros) {
+  applySettingsFromBody({ macros }, settings);
+  saveSettings();
+  broadcastSettings();
+}
+
+app.put('/api/macros/:name', (req, res) => {
+  const macro = { name: req.params.name, code: req.body?.code };
+  if (!isMacro(macro)) return res.status(400).json({ error: 'A macro needs a one-word name and code' });
+  const i = settings.macros.findIndex(m => m.name === macro.name);
+  saveMacros(i < 0 ? [...settings.macros, macro] : settings.macros.with(i, macro));
+  res.json(macro);
+});
+
+app.delete('/api/macros/:name', (req, res) => {
+  const rest = settings.macros.filter(m => m.name !== req.params.name);
+  if (rest.length === settings.macros.length) return res.status(404).json({ error: 'No such macro' });
+  saveMacros(rest);
+  res.json({ ok: true });
 });
 
 // --- Command Palette: Custom Commands ---

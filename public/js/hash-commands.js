@@ -28,6 +28,7 @@
  */
 
 import { readInputState } from './composer-caret.js';
+import { parseMacro, macroProblem } from './macros.js';
 
 let enabled = true;
 let callbacks = {};
@@ -35,6 +36,7 @@ let active = false;
 let buffer = '';         // characters typed after #
 let selectedIndex = 0;
 let lockedCommand = null; // set when user types space after a matching command name
+let problem = null;       // why Enter was refused, shown until the next edit
 
 let popup = null;
 let inputDisplay = null;
@@ -91,9 +93,27 @@ const HASH_COMMANDS = [
   { id: 'autonomous', name: 'autonomous', description: 'Close deepsteve session when finished' },
   { id: 'settings', name: 'settings', description: 'Open settings' },
   { id: 'mods',     name: 'mods',     description: 'Open mods/marketplace' },
+  { id: 'set_macro',    name: 'set_macro',    description: 'Define a # command in JavaScript', argument: '<name> {code}',
+    multiline: true,
+    problem: (arg) => macroProblem(parseMacro(arg), HASH_COMMANDS.map(c => c.name)) },
+  { id: 'delete_macro', name: 'delete_macro', description: 'Delete a macro', argument: '<name>',
+    problem: (arg) => {
+      const name = macroName(arg);
+      if (!name) return 'Which macro? #delete_macro <name>';
+      return macroCommands.some(c => c.name === name) ? null : `There is no macro named #${name}`;
+    } },
 ];
 
+// The user's macros (macros.js) as palette entries, listed after the built-ins.
+let macroCommands = [];
+
+const allCommands = () => [...HASH_COMMANDS, ...macroCommands];
+
+// `#delete_macro #hello` names the same macro as `#delete_macro hello`.
+const macroName = (arg) => arg.trim().replace(/^#/, '').toLowerCase();
+
 function executeCommand(cmd, arg) {
+  if (cmd.macro) { callbacks.runMacro?.(cmd.macro); return; }
   switch (cmd.id) {
     case 'terminal': callbacks.quickNewTerminal?.(); break;
     case 'tab':      callbacks.renameActiveTab?.(arg?.trim()); break;
@@ -101,19 +121,22 @@ function executeCommand(cmd, arg) {
     case 'autonomous': callbacks.markAutonomous?.(); break;
     case 'settings': callbacks.openSettings?.(); break;
     case 'mods':     callbacks.openMods?.(); break;
+    case 'set_macro':    callbacks.setMacro?.(parseMacro(arg)); break;
+    case 'delete_macro': callbacks.deleteMacro?.(macroName(arg)); break;
   }
 }
 
 function getFilteredCommands() {
   if (lockedCommand) return [lockedCommand];
-  if (!buffer) return HASH_COMMANDS;
+  if (!buffer) return allCommands();
   const q = buffer.toLowerCase();
   // Name matches first, then description-only ones, so the highlighted entry that
   // Tab completes and Enter runs is the command being typed: `#ta` is #tab, though
   // #terminal's description ("shell tab") matches too. The sort is stable, so
-  // HASH_COMMANDS order still breaks ties.
-  const rank = (cmd) => cmd.name.startsWith(q) ? 0 : cmd.name.includes(q) ? 1 : 2;
-  return HASH_COMMANDS
+  // HASH_COMMANDS order still breaks ties. A whole name beats all of them, so a macro is
+  // reachable whatever longer names begin with it.
+  const rank = (cmd) => cmd.name === q ? -1 : cmd.name.startsWith(q) ? 0 : cmd.name.includes(q) ? 1 : 2;
+  return allCommands()
     .filter(cmd => (cmd.name + ' ' + cmd.description).toLowerCase().includes(q))
     .sort((a, b) => rank(a) - rank(b));
 }
@@ -123,6 +146,7 @@ function activate(container) {
   buffer = '';
   selectedIndex = 0;
   lockedCommand = null;
+  problem = null;
   containerEl = container;
   createPopup();
   renderList();
@@ -133,6 +157,7 @@ function deactivate() {
   buffer = '';
   selectedIndex = 0;
   lockedCommand = null;
+  problem = null;
   containerEl = null;
   destroyPopup();
   callbacks.focusTerminal?.();
@@ -245,6 +270,16 @@ function renderList() {
     listEl.appendChild(el);
   });
 
+  if (problem) {
+    const el = document.createElement('div');
+    el.className = 'hash-command-problem';
+    el.textContent = problem;
+    listEl.appendChild(el);
+  }
+
+  // Long code wraps and then scrolls; keep its end, where the typing is, in view.
+  if (inputDisplay) inputDisplay.scrollTop = inputDisplay.scrollHeight;
+
   // Scroll selected into view
   const sel = listEl.querySelector('.hash-command-item.selected');
   if (sel) sel.scrollIntoView({ block: 'nearest' });
@@ -276,11 +311,35 @@ function handleEnter() {
     if (arg.startsWith(' ')) arg = arg.slice(1);
   }
 
+  // Refused: say why and leave the line up, so code with a typo in it can be fixed.
+  problem = cmd.problem?.(arg) ?? null;
+  if (problem) {
+    renderList();
+    return;
+  }
+
   deactivate();
   executeCommand(cmd, arg);
 }
 
 function handleCharacter(ch) {
+  appendCharacter(ch);
+  selectedIndex = 0;
+  renderList();
+}
+
+/** Pasted text goes in as if typed, and never runs anything: Enter does. */
+function handleText(text) {
+  for (const ch of text.replace(/\r\n?/g, '\n').replace(/\s+$/, '')) {
+    // Only a macro's code can hold a line break; elsewhere one just separates words.
+    if (ch === '\n' || ch === '\t') appendCharacter(lockedCommand?.multiline ? ch : ' ');
+    else if (ch.charCodeAt(0) >= 32) appendCharacter(ch);
+  }
+  selectedIndex = 0;
+  renderList();
+}
+
+function appendCharacter(ch) {
   // `# terminal` is the muscle-memory form (Claude Code's own memory feature
   // uses `# `), so a space typed before any command name is swallowed rather
   // than stored — a leading space would break every matching path below.
@@ -290,6 +349,7 @@ function handleCharacter(ch) {
   if (ch === ' ' && buffer.length === 0) return;
 
   buffer += ch;
+  problem = null;
 
   // A command name followed by a space locks the palette to that command. Only Enter
   // runs it, for every command. A space used to run a command without an argument at
@@ -298,13 +358,10 @@ function handleCharacter(ch) {
     const parts = buffer.split(' ');
     if (parts.length > 1) {
       const cmdName = parts[0].toLowerCase();
-      const match = HASH_COMMANDS.find(c => c.name === cmdName);
+      const match = allCommands().find(c => c.name === cmdName);
       if (match) lockedCommand = match;
     }
   }
-
-  selectedIndex = 0;
-  renderList();
 }
 
 function handleBackspace() {
@@ -313,6 +370,7 @@ function handleBackspace() {
     return;
   }
   buffer = buffer.slice(0, -1);
+  problem = null;
 
   // Un-lock if we backspaced into the command name
   if (lockedCommand && buffer.length < lockedCommand.name.length) {
@@ -321,6 +379,12 @@ function handleBackspace() {
 
   selectedIndex = 0;
   renderList();
+}
+
+/** The text inside a bracketed paste, which is how an agent's tab receives one, or null. */
+function unwrapPaste(data) {
+  const m = /^\x1b\[200~([\s\S]*?)(?:\x1b\[201~)?$/.exec(data);
+  return m ? m[1] : null;
 }
 
 /**
@@ -340,6 +404,7 @@ export function beforeSend(data, container, term) {
         deactivate();
         return true;
       }
+      problem = null;
       // Delete backward to previous word boundary (space or start)
       const trimmed = buffer.replace(/\s+$/, ''); // strip trailing spaces first
       const lastSpace = trimmed.lastIndexOf(' ');
@@ -418,6 +483,13 @@ export function beforeSend(data, container, term) {
       return true;
     }
 
+    // A paste, bracketed or not
+    const pasted = unwrapPaste(data);
+    if (pasted !== null || (data.length > 1 && !data.includes('\x1b'))) {
+      handleText(pasted ?? data);
+      return true;
+    }
+
     // Consume any other input while active (don't leak to PTY)
     return true;
   }
@@ -447,6 +519,11 @@ export function beforeSend(data, container, term) {
   st.lastKeyAt = Date.now();
   st.writeSeqAtKey = st.writeSeq;
 
+  // A macro definition is the one command long enough to be written elsewhere and pasted
+  // whole. Any other bracketed paste is text for the agent, even when it starts with #.
+  const pasted = unwrapPaste(data);
+  if (pasted !== null && /^#\s*set_macro\s/i.test(pasted)) data = pasted.replace(/\s+$/, '');
+
   // Not active — only intercept # at the start of a genuinely empty input line.
   if (enabled && data.startsWith('#')) {
     const inputState = readInputState(term);
@@ -465,18 +542,20 @@ export function beforeSend(data, container, term) {
       // Left-trim so a pasted/batched `# terminal` matches like `#terminal` does.
       const submitted = data.endsWith('\r');
       const text = (submitted ? data.slice(1, -1) : data.slice(1)).replace(/^\s+/, '');
-      const spaceIdx = text.indexOf(' ');
+      const spaceIdx = text.search(/\s/);
       const cmdName = (spaceIdx >= 0 ? text.slice(0, spaceIdx) : text).toLowerCase();
       const arg = spaceIdx >= 0 ? text.slice(spaceIdx + 1) : '';
-      const cmd = HASH_COMMANDS.find(c => c.name === cmdName);
-      if (cmd && submitted) {
+      const cmd = allCommands().find(c => c.name === cmdName);
+      if (cmd && submitted && !cmd.problem?.(arg)) {
         executeCommand(cmd, arg);
         return true;
       }
-      // Without its Enter, a command opens the palette filled in and waits for one.
+      // Without its Enter, a command opens the palette filled in and waits for one. One
+      // that Enter would refuse opens it too, showing why.
       if (cmd) {
         activate(container);
-        for (const ch of text) if (ch.charCodeAt(0) >= 32) handleCharacter(ch);
+        handleText(text);
+        if (submitted) handleEnter();
         return true;
       }
     }
@@ -511,6 +590,17 @@ export function dismiss() {
 export function setEnabled(val) {
   enabled = !!val;
   if (!enabled && active) deactivate();
+}
+
+/** The user's macros, from the settings broadcast: [{name, code}]. */
+export function setMacros(macros) {
+  macroCommands = (Array.isArray(macros) ? macros : []).map(m => ({
+    id: `macro:${m.name}`,
+    name: m.name,
+    description: 'Macro',
+    macro: m,
+  }));
+  if (active) renderList();
 }
 
 export function init(cbs) {

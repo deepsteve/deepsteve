@@ -38,7 +38,8 @@ import { init as initScheduledHistory, open as openScheduledHistory, refresh as 
 import { init as initTimecardPresence, setEnabled as setTimecardPresenceEnabled } from './timecard-presence.js';
 import { init as initProgressBar, start as progressStart, done as progressDone } from './progress-bar.js';
 import { tabAwayTarget } from './tab-away.js';
-import { init as initHashCommands, beforeSend as hashCommandsBeforeSend, setWaitingForInput as setHashCommandsWaiting, setEnabled as setHashCommandsEnabled, dismiss as dismissHashCommands } from './hash-commands.js';
+import { init as initHashCommands, beforeSend as hashCommandsBeforeSend, setWaitingForInput as setHashCommandsWaiting, setEnabled as setHashCommandsEnabled, setMacros, dismiss as dismissHashCommands } from './hash-commands.js';
+import { runMacro } from './macros.js';
 import { init as initOverviewMode, setEnabled as setOverviewModeEnabled, setShortcut as setOverviewModeShortcut, setDefaultLayout as setOverviewDefaultLayout, toggle as toggleOverviewMode, isOverviewActive, getLayout as getOverviewLayout, updateFocus as updateOverviewFocus, onTabsReordered as onOverviewTabsReordered, syncToContext as syncOverviewToContext, tiledIds as overviewTiledIds, refreshLabels as refreshOverviewLabels, setOn as setOverviewOn, isOnFor as isOverviewOnFor, preferredLayout as overviewPreferredLayout, isEnabled as isOverviewEnabled } from './overview-mode.js';
 import { init as initTerminalSearch, attachSearchAddon, closeIfOpen as closeTerminalSearch } from './terminal-search.js';
 import * as SessionHistory from './session-history.js';
@@ -301,6 +302,20 @@ function applyTheme(css) {
   }
 }
 
+async function requestMacro(method, name, body, done) {
+  try {
+    const res = await fetch(`/api/macros/${encodeURIComponent(name)}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    showToast(res.ok ? done : `#${name}: ${data.error || `HTTP ${res.status}`}`);
+  } catch {
+    showToast(`Could not reach the server, so #${name} was not changed`);
+  }
+}
+
 function applySettings(settings) {
   // Which mods are on, and whose backend runs while off (docs/mods.md#backends).
   ModManager.handleModSettings(settings);
@@ -330,6 +345,9 @@ function applySettings(settings) {
   }
   if (settings.hashCommandsEnabled !== undefined) {
     setHashCommandsEnabled(settings.hashCommandsEnabled);
+  }
+  if (settings.macros !== undefined) {
+    setMacros(settings.macros);
   }
   if (settings.notifyOnlyWhenAsking !== undefined) {
     notifyOnlyWhenAsking = !!settings.notifyOnlyWhenAsking;
@@ -6389,6 +6407,15 @@ async function init() {
     closeActiveTab: () => { if (activeId) confirmCloseSession(activeId).then(ok => { if (ok) killSession(activeId); }); },
     openSettings: () => { document.getElementById('settings-btn')?.click(); },
     openMods: () => { document.getElementById('mods-btn')?.click(); },
+    // The palette hears about a saved or deleted macro from the settings broadcast.
+    setMacro: ({ name, code }) => requestMacro('PUT', name, { code }, `Saved #${name}`),
+    deleteMacro: (name) => requestMacro('DELETE', name, undefined, `Deleted #${name}`),
+    runMacro: (macro) => {
+      runMacro(macro).catch((e) => {
+        console.error(`Macro #${macro.name} failed:`, e);
+        showToast(`#${macro.name}: ${e?.message || e}`);
+      });
+    },
     renameActiveTab: (name) => {
       if (!activeId) return;
       const session = sessions.get(activeId);
