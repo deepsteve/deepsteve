@@ -1,6 +1,6 @@
 {
   "name": "deepsteve",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "private": true,
   "description": "A UI around your Claude Code and Codex terminals that your agents build, so the only model in your head is yours.",
   "license": "MIT",
