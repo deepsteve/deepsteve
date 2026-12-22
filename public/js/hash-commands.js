@@ -113,7 +113,7 @@ const allCommands = () => [...HASH_COMMANDS, ...macroCommands];
 const macroName = (arg) => arg.trim().replace(/^#/, '').toLowerCase();
 
 function executeCommand(cmd, arg) {
-  if (cmd.macro) { callbacks.runMacro?.(cmd.macro); return; }
+  if (cmd.macro) { callbacks.runMacro?.(cmd.macro, (arg || '').trim()); return; }
   switch (cmd.id) {
     case 'terminal': callbacks.quickNewTerminal?.(); break;
     case 'tab':      callbacks.renameActiveTab?.(arg?.trim()); break;
@@ -304,8 +304,9 @@ function handleEnter() {
   }
 
   // Extract argument (everything after command name + space)
+  // A macro's is optional, so it runs without one. Only a locked line has its whole name.
   let arg = '';
-  if (cmd.argument) {
+  if (cmd.argument || (cmd.macro && lockedCommand)) {
     arg = buffer.slice(cmd.name.length);
     // Remove leading space
     if (arg.startsWith(' ')) arg = arg.slice(1);
@@ -331,7 +332,8 @@ function handleCharacter(ch) {
 /** Pasted text goes in as if typed, and never runs anything: Enter does. */
 function handleText(text) {
   for (const ch of text.replace(/\r\n?/g, '\n').replace(/\s+$/, '')) {
-    // Only a macro's code can hold a line break; elsewhere one just separates words.
+    // Only macros take line breaks, in their code and in their argument; elsewhere one
+    // just separates words.
     if (ch === '\n' || ch === '\t') appendCharacter(lockedCommand?.multiline ? ch : ' ');
     else if (ch.charCodeAt(0) >= 32) appendCharacter(ch);
   }
@@ -598,6 +600,7 @@ export function setMacros(macros) {
     id: `macro:${m.name}`,
     name: m.name,
     description: 'Macro',
+    multiline: true,
     macro: m,
   }));
   if (active) renderList();

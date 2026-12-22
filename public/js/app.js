@@ -316,6 +316,19 @@ async function requestMacro(method, name, body, done) {
   }
 }
 
+// A macro's `say(text)`. Throws what went wrong, for runMacro's toast.
+async function sayToSession(id, text) {
+  if (!id) throw new Error('There is no tab to say it to');
+  const res = await fetch(`/api/shells/${encodeURIComponent(id)}/say`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  if (res.ok) return;
+  const data = await res.json().catch(() => ({}));
+  throw new Error(data.error || `HTTP ${res.status}`);
+}
+
 function applySettings(settings) {
   // Which mods are on, and whose backend runs while off (docs/mods.md#backends).
   ModManager.handleModSettings(settings);
@@ -6410,8 +6423,9 @@ async function init() {
     // The palette hears about a saved or deleted macro from the settings broadcast.
     setMacro: ({ name, code }) => requestMacro('PUT', name, { code }, `Saved #${name}`),
     deleteMacro: (name) => requestMacro('DELETE', name, undefined, `Deleted #${name}`),
-    runMacro: (macro) => {
-      runMacro(macro).catch((e) => {
+    runMacro: (macro, arg) => {
+      const id = activeId;   // the tab it was run in, wherever the person goes meanwhile
+      runMacro(macro, { arg, say: (text) => sayToSession(id, text) }).catch((e) => {
         console.error(`Macro #${macro.name} failed:`, e);
         showToast(`#${macro.name}: ${e?.message || e}`);
       });

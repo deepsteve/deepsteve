@@ -5,9 +5,16 @@
  *
  * The code is the body of an async function, so `await` works. The braces are optional:
  * `{ alert(1) }` is a block statement and runs the same as `alert(1)`.
+ *
+ * The code is given two names:
+ *   arg        what was typed after the macro's name, as one string ('' for nothing)
+ *   say(text)  submits text to the tab the macro was run in, as a prompt (or as a command
+ *              line, in a plain terminal)
  */
 
 const AsyncFunction = (async () => {}).constructor;
+
+const compile = (code) => new AsyncFunction('arg', 'say', code);
 
 // The same rule as MACRO_NAME_RE in server.js, which has the last word.
 const NAME_RE = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -25,15 +32,23 @@ export function macroProblem({ name, code }, reservedNames = []) {
   if (reservedNames.includes(name)) return `#${name} is built in`;
   if (!code) return `Add the JavaScript to run: #set_macro ${name} {code}`;
   try {
-    new AsyncFunction(code);
+    compile(code);
   } catch (e) {
     return `${e.name}: ${e.message}`;
   }
   return null;
 }
 
-/** Run a macro. Rejects with whatever its code throws. */
-export async function runMacro({ name, code }) {
+/**
+ * Run a macro. Rejects with whatever its code throws. `say(text)` does the sending and
+ * rejects when it can't.
+ */
+export async function runMacro({ name, code }, { arg = '', say } = {}) {
+  // One at a time, so messages arrive in the order the code said them, and waited for at
+  // the end, so one that fails is reported even when the code didn't `await` it.
+  let sent = Promise.resolve();
+  const sayInOrder = (text) => (sent = sent.then(() => say(String(text ?? ''))));
   // sourceURL names the macro in the console's stack traces.
-  return new AsyncFunction(`${code}\n//# sourceURL=macro-${name}.js`)();
+  await compile(`${code}\n//# sourceURL=macro-${name}.js`)(arg, sayInOrder);
+  await sent;
 }

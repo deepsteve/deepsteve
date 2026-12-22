@@ -85,7 +85,7 @@ async function setup({ screen = [], term: givenTerm = null } = {}) {
     markAutonomous: () => calls.push(['autonomous']),
     setMacro: (m) => calls.push(['set_macro', m.name, m.code]),
     deleteMacro: (name) => calls.push(['delete_macro', name]),
-    runMacro: (m) => calls.push(['run', m.name, m.code]),
+    runMacro: (m, arg) => calls.push(['run', m.name, m.code, ...(arg ? [arg] : [])]),
     focusTerminal: () => {},  // deactivate() calls this
   });
 
@@ -564,6 +564,31 @@ test('a macro runs by name, and a longer name does not shadow it', async () => {
   assert.deepStrictEqual(calls, [['run', 'hello', '2'], ['run', 'hello_world', '1']]);
 });
 
+test('what follows a macro\'s name is its argument, typed, pasted or after Tab', async () => {
+  const { mod, calls, key, type } = await setup();
+  mod.setMacros([{ name: 'task', code: '1' }]);
+  type('#task  fix the  icon ');
+  key('\r');
+  assert.strictEqual(key('#task fix it\r'), true);
+  type('#tas');
+  key('\t');
+  type(' now');
+  key('\r');
+  type('#task ');
+  key('\x1b[200~one\rtwo\r\x1b[201~');
+  key('\r');
+  assert.deepStrictEqual(calls.map(c => c[3]), ['fix the  icon', 'fix it', 'now', 'one\ntwo']);
+});
+
+test('a macro picked from the list runs with no argument', async () => {
+  const { mod, calls, key, type } = await setup();
+  mod.setMacros([{ name: 'a', code: '1' }]);
+  type('#macro');            // matches the description of #a, and is longer than its name
+  key('\x1b[B'); key('\x1b[B');
+  key('\r');
+  assert.deepStrictEqual(calls, [['run', 'a', '1']]);
+});
+
 test('#delete_macro takes a macro that exists, and refuses one that does not', async () => {
   const { mod, calls, key, type } = await setup();
   mod.setMacros([{ name: 'hello', code: '1' }]);
@@ -606,4 +631,20 @@ test('runMacro awaits, with or without braces, and rejects with what the code th
   await runMacro({ name: 'b', code: 'macroRan.push(2) // trailing comment' });
   assert.deepStrictEqual(globalThis.macroRan, [1, 2]);
   await assert.rejects(runMacro({ name: 'c', code: 'throw new Error("no")' }), /no/);
+});
+
+test('a macro gets its argument, and says things in order without awaiting', async () => {
+  const { runMacro } = await import('../../public/js/macros.js');
+  const said = [];
+  const say = async (text) => { await new Promise(r => setTimeout(r, text === 'one' ? 20 : 0)); said.push(text); };
+  await runMacro({ name: 'a', code: "{ say('one'); say(arg) }" }, { arg: 'two', say });
+  assert.deepStrictEqual(said, ['one', 'two']);
+  await runMacro({ name: 'b', code: 'say(typeof arg + arg.length)' }, { say });
+  assert.strictEqual(said[2], 'string0');
+});
+
+test('a say that fails is reported even when the code did not await it', async () => {
+  const { runMacro } = await import('../../public/js/macros.js');
+  const say = async () => { throw new Error('That tab has closed'); };
+  await assert.rejects(runMacro({ name: 'a', code: "say('hi')" }, { say }), /That tab has closed/);
 });

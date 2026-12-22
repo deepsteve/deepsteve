@@ -6681,6 +6681,21 @@ app.post('/api/shells/:id/autonomous', (req, res) => {
   res.json({ id, autonomous: on, queued: true });
 });
 
+// A macro's `say(text)` (public/js/macros.js). It reaches a working agent mid-turn, the way a
+// person typing does, and waits behind a dialog. A plain terminal has no prompt to wait for,
+// so there it is a command line, answered once its Enter is in: two in a row stay two lines.
+app.post('/api/shells/:id/say', async (req, res) => {
+  const id = req.params.id;
+  const e = shells.get(id);
+  if (!e) return res.status(404).json({ error: 'That tab has closed' });
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  if (!text) return res.status(400).json({ error: 'say() needs some text' });
+  log(`[API] say to ${id} (len=${text.length})`);
+  if (e.agentType === 'terminal') await submitToShell(id, text, null, { source: 'macro' });
+  else deliverPromptWhenReady(id, text, { midTurn: true, source: 'macro' });
+  res.json({ id });
+});
+
 app.get('/api/shells/:id/state', (req, res) => {
   const id = req.params.id;
   const entry = shells.get(id);
