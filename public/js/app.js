@@ -38,8 +38,9 @@ import { init as initScheduledHistory, open as openScheduledHistory, refresh as 
 import { init as initTimecardPresence, setEnabled as setTimecardPresenceEnabled } from './timecard-presence.js';
 import { init as initProgressBar, start as progressStart, done as progressDone } from './progress-bar.js';
 import { tabAwayTarget } from './tab-away.js';
-import { init as initHashCommands, beforeSend as hashCommandsBeforeSend, setWaitingForInput as setHashCommandsWaiting, setEnabled as setHashCommandsEnabled, setMacros, dismiss as dismissHashCommands } from './hash-commands.js';
-import { runMacro } from './macros.js';
+import { init as initHashCommands, beforeSend as hashCommandsBeforeSend, setWaitingForInput as setHashCommandsWaiting, setEnabled as setHashCommandsEnabled, setMacros, problemWithMacro, dismiss as dismissHashCommands } from './hash-commands.js';
+import { runMacro, resultText } from './macros.js';
+import { showMacroAsk, dismissMacroAsk } from './macro-dialog.js';
 import { init as initOverviewMode, setEnabled as setOverviewModeEnabled, setShortcut as setOverviewModeShortcut, setDefaultLayout as setOverviewDefaultLayout, toggle as toggleOverviewMode, isOverviewActive, getLayout as getOverviewLayout, updateFocus as updateOverviewFocus, onTabsReordered as onOverviewTabsReordered, syncToContext as syncOverviewToContext, tiledIds as overviewTiledIds, refreshLabels as refreshOverviewLabels, setOn as setOverviewOn, isOnFor as isOverviewOnFor, preferredLayout as overviewPreferredLayout, isEnabled as isOverviewEnabled } from './overview-mode.js';
 import { init as initTerminalSearch, attachSearchAddon, closeIfOpen as closeTerminalSearch } from './terminal-search.js';
 import * as SessionHistory from './session-history.js';
@@ -327,6 +328,23 @@ async function sayToSession(id, text) {
   if (res.ok) return;
   const data = await res.json().catch(() => ({}));
   throw new Error(data.error || `HTTP ${res.status}`);
+}
+
+// An agent's run_macro, sent to this window alone. Its `say` goes to that agent's tab.
+async function runMacroForAgent({ runId, macro, arg, sessionId, requester }) {
+  showToast(`${requester || 'An agent'} ran #${macro.name}`);
+  let body;
+  try {
+    body = { result: resultText(await runMacro(macro, { arg, say: (text) => sayToSession(sessionId, text) })) };
+  } catch (e) {
+    console.error(`Macro #${macro.name} failed:`, e);
+    body = { error: String(e?.message || e) };
+  }
+  fetch(`/api/macro-runs/${encodeURIComponent(runId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => {});
 }
 
 function applySettings(settings) {
@@ -6183,6 +6201,9 @@ async function init() {
         hideAutoApplyToast();
         showReloadOverlay();
       }
+      if (msg.type === 'macro-ask') showMacroAsk(msg, problemWithMacro);
+      if (msg.type === 'macro-ask-resolved') dismissMacroAsk(msg.askId);
+      if (msg.type === 'run-macro') runMacroForAgent(msg);
       if (msg.type === 'confirm-meta-controls') {
         showMetaControlsConsentDialog(msg);
       }

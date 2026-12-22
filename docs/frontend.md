@@ -41,6 +41,12 @@ saves one (or replaces it), `#<name>` runs it, `#delete_macro <name>` removes it
   `POST /api/settings` ignores `macros`. A macro runs with the page's authority, and `say` would
   otherwise be a `meta_type` with no consent step. Like the project-mod approval, this stops an
   agent using its token, not one that forges a browser request with it.
+- **Agents have two tools** (`mods/deepsteve-core/macro-tools.js`). `set_macro` puts a macro to the
+  user in a dialog (`public/js/macro-dialog.js`), and nothing is saved without their click. The
+  server holds the proposal and the answer is only yes or no, so what is saved is what was shown.
+  `run_macro` runs one in the agent's window and returns what the code returned; its `say` goes to
+  that agent's tab. It runs without asking once the user has ticked "Agents can run this"
+  (`agents` on the macro) and asks the first time otherwise. New code clears the tick.
 - `say` drops control characters other than line breaks and tabs. In a plain terminal each line
   still runs as a command, so a macro there should only say text you trust.
 - The name is one word, stored lowercase, and can't be a built-in's.

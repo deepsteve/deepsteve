@@ -690,6 +690,13 @@ const AGENT_TYPES = AGENT_CATALOG.map(a => a.id);
 // A macro's name is typed as a # command, so it is one lowercase word.
 const MACRO_NAME_RE = /^[a-z][a-z0-9_-]{0,63}$/;
 const isMacro = (m) => !!m && MACRO_NAME_RE.test(m.name) && typeof m.code === 'string' && !!m.code.trim();
+// `description` is shown in the # list; `agents` lets run_macro run it without asking.
+const cleanMacro = (m) => ({
+  name: m.name,
+  code: m.code,
+  ...(typeof m.description === 'string' && m.description.trim() && { description: m.description.trim() }),
+  ...(m.agents === true && { agents: true }),
+});
 
 const SETTINGS_SCHEMA = [
   { name: 'shellProfile',               type: 'string',  default: '~/.zshrc' },
@@ -743,7 +750,7 @@ const SETTINGS_SCHEMA = [
   // one entry, so a window with an old list can't drop another window's macro.
   { name: 'macros',                     type: 'custom',  default: [],
     sanitize: (raw) => (Array.isArray(raw) && raw.every(isMacro)
-      ? [...new Map(raw.map(m => [m.name, { name: m.name, code: m.code }])).values()]
+      ? [...new Map(raw.map(m => [m.name, cleanMacro(m)])).values()]
       : null),
     logValue: v => v.map(m => m.name).join(',') || '(none)' },
   // Browser notifications only for a session showing a dialog, never for a finished turn.
@@ -5179,6 +5186,9 @@ app.put('/api/macros/:name', personOnly, (req, res) => {
   const macro = { name: req.params.name, code: req.body?.code };
   if (!isMacro(macro)) return res.status(400).json({ error: 'A macro needs a one-word name and code' });
   const i = settings.macros.findIndex(m => m.name === macro.name);
+  // Saving the same code again keeps what was decided about it. New code starts over, so
+  // letting agents run a macro never covers code the user hasn't said that about.
+  if (settings.macros[i]?.code === macro.code) return res.json(settings.macros[i]);
   saveMacros(i < 0 ? [...settings.macros, macro] : settings.macros.with(i, macro));
   res.json(macro);
 });
@@ -9806,7 +9816,7 @@ function broadcastToWindow(windowId, msg) {
 // assigns unconditionally, and nothing here awaits the first call). The chat pane's
 // transcript reader was therefore dead from the day it shipped, silently falling back
 // to the inbox_say store. Adding a ctx field means editing this line, never copying it.
-initMCP({ app, security, shells, wss, broadcast, broadcastToWindow, log, MODS_DIR, closeSession, tombstoneSession, handleShellGone, spawnSession, sessionEnv, getSpawnArgs, mcpConfigArgs, getAgentConfig, resolveConfigDir, validateModel, validateEffort, wireShellOutput, watchClaudeSessionDir, unwatchClaudeSessionDir, resolveForkParentSession, transcriptPath, saveState, validateWorktree, ensureWorktree, sessionPaths, submitToShell, fetchIssueFromGitHub, deliverPromptWhenReady, startIssueSession, reloadClients, pendingOpens, deliverToWindow, noteSpawnDelivery, settings, isShuttingDown: () => shuttingDown, displayTabs, setDisplayTab, deleteDisplayTab, isDisplayTabLocked, setDisplayTabLocked, screenshots, setScreenshot, deleteScreenshot, getScreenshotPath, getDefaultEngine, getForegroundCommand, sessionLog, emitSessionOpen, getContexts: () => contexts, capabilities, claudeLogins: claudeLoginsForMods, pathInside, getSavedSession: (id) => savedState[id] || null, links, linkUrl: links.urlFor, spawnAgentSession, stripEscapeSequences, readTerminalScreen, sessionInputState, setMergeBlock, recordMergeAttempt, maybeInheritRemoteControl, requestMetaControlsConsent, registerRestartBlocker, registerSubmitKeyObserver, registerDisplayTabHooks, setModAsking, armSessionAutoClose, issueReviewEnabled, logRcWrite, setAutonomous }).catch(e => log('MCP init failed:', e.message));
+initMCP({ app, security, shells, wss, broadcast, broadcastToWindow, log, MODS_DIR, closeSession, tombstoneSession, handleShellGone, spawnSession, sessionEnv, getSpawnArgs, mcpConfigArgs, getAgentConfig, resolveConfigDir, validateModel, validateEffort, wireShellOutput, watchClaudeSessionDir, unwatchClaudeSessionDir, resolveForkParentSession, transcriptPath, saveState, validateWorktree, ensureWorktree, sessionPaths, submitToShell, fetchIssueFromGitHub, deliverPromptWhenReady, startIssueSession, reloadClients, pendingOpens, deliverToWindow, noteSpawnDelivery, settings, isShuttingDown: () => shuttingDown, displayTabs, setDisplayTab, deleteDisplayTab, isDisplayTabLocked, setDisplayTabLocked, screenshots, setScreenshot, deleteScreenshot, getScreenshotPath, getDefaultEngine, getForegroundCommand, sessionLog, emitSessionOpen, getContexts: () => contexts, capabilities, claudeLogins: claudeLoginsForMods, pathInside, getSavedSession: (id) => savedState[id] || null, links, linkUrl: links.urlFor, spawnAgentSession, stripEscapeSequences, readTerminalScreen, sessionInputState, setMergeBlock, recordMergeAttempt, maybeInheritRemoteControl, requestMetaControlsConsent, registerRestartBlocker, registerSubmitKeyObserver, registerDisplayTabHooks, setModAsking, armSessionAutoClose, issueReviewEnabled, logRcWrite, setAutonomous, isMacro, saveMacros, personOnly }).catch(e => log('MCP init failed:', e.message));
 
 // Watch themes directory for changes and broadcast to clients
 let themeWatchDebounce = null;

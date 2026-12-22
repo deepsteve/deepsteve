@@ -85,6 +85,9 @@ function echoSettled(st) {
   return dt >= ECHO_GRACE_MS && st.writeSeq !== st.writeSeqAtKey;
 }
 
+/** Why a macro can't be saved, or null. */
+export const problemWithMacro = (macro) => macroProblem(macro, HASH_COMMANDS.map(c => c.name));
+
 const HASH_COMMANDS = [
   { id: 'terminal', name: 'terminal', description: 'Open a plain shell tab' },
   { id: 'tab',      name: 'tab',      description: 'Rename current tab',     argument: '<name>' },
@@ -95,7 +98,7 @@ const HASH_COMMANDS = [
   { id: 'mods',     name: 'mods',     description: 'Open mods/marketplace' },
   { id: 'set_macro',    name: 'set_macro',    description: 'Define a # command in JavaScript', argument: '<name> {code}',
     multiline: true,
-    problem: (arg) => macroProblem(parseMacro(arg), HASH_COMMANDS.map(c => c.name)) },
+    problem: (arg) => problemWithMacro(parseMacro(arg)) },
   { id: 'delete_macro', name: 'delete_macro', description: 'Delete a macro', argument: '<name>',
     problem: (arg) => {
       const name = macroName(arg);
@@ -601,7 +604,7 @@ export function setMacros(macros) {
   macroCommands = (Array.isArray(macros) ? macros : []).map(m => ({
     id: `macro:${m.name}`,
     name: m.name,
-    description: 'Macro',
+    description: m.description || 'Macro',
     multiline: true,
     macro: m,
   }));

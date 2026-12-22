@@ -13,6 +13,7 @@ const projectScope = require('../../project-scope');
 const { usableWorktree } = require('../../worktree-support');
 const { splitAtMarker, capOutput, createRunLog } = require('../../terminal-run');
 const issueHooks = require('../../issue-hooks');
+const { macroTools, registerMacroRoutes } = require('./macro-tools');
 
 // git via execFile with an argv array — no shell, so no quoting/injection concerns
 // and no dependence on `zsh -l` for PATH (git is /usr/bin/git, already on the
@@ -249,6 +250,7 @@ function init(context) {
   }
 
   return {
+    ...macroTools(context),
     get_my_session_id: {
       description: 'Get the deepsteve session ID for the calling session. No parameters needed. Use this instead of running `echo $DEEPSTEVE_SESSION_ID`.',
       schema: {},
@@ -1387,6 +1389,8 @@ function init(context) {
 // Read the durable record of one-shot runs (#631). Same shape as the mod's other REST
 // surfaces: a display tab or the user can render it without going through MCP.
 function registerRoutes(app, context) {
+  registerMacroRoutes(app, context);
+
   app.get('/api/terminal-runs', (req, res) => {
     // getRunLog() rather than the bare `runLog`: the log loads from disk when it is
     // constructed, so reading it must not depend on a run having happened this boot.

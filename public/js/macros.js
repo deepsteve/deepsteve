@@ -41,7 +41,7 @@ export function macroProblem({ name, code }, reservedNames = []) {
 
 /**
  * Run a macro. Rejects with whatever its code throws. `say(text)` does the sending and
- * rejects when it can't.
+ * rejects when it can't. Resolves to what the code returned.
  */
 export async function runMacro({ name, code }, { arg = '', say } = {}) {
   // One at a time, so messages arrive in the order the code said them, and waited for at
@@ -49,6 +49,14 @@ export async function runMacro({ name, code }, { arg = '', say } = {}) {
   let sent = Promise.resolve();
   const sayInOrder = (text) => (sent = sent.then(() => say(String(text ?? ''))));
   // sourceURL names the macro in the console's stack traces.
-  await compile(`${code}\n//# sourceURL=macro-${name}.js`)(arg, sayInOrder);
+  const result = await compile(`${code}\n//# sourceURL=macro-${name}.js`)(arg, sayInOrder);
   await sent;
+  return result;
+}
+
+/** What a macro returned, as text for the agent that ran it. */
+export function resultText(value) {
+  if (value === undefined) return '';
+  if (typeof value === 'string') return value;
+  try { return JSON.stringify(value, null, 2) ?? String(value); } catch { return String(value); }
 }

@@ -2310,6 +2310,11 @@ kbd {
 .hash-command-prefix { color: var(--ds-accent-green); font-weight: 600; }
 .hash-command-name-highlight { color: var(--ds-accent-green); }
 .hash-command-cursor { display: inline-block; width: 7px; height: 16px; background: var(--ds-text-bright); vertical-align: text-bottom; animation: hash-cursor-blink 1s step-end infinite; margin-left: 1px; }
+.macro-ask p { font-size: 13px; color: var(--ds-text-secondary); margin-bottom: 12px; overflow-wrap: anywhere; }
+.macro-ask .macro-ask-what { color: var(--ds-text-primary); }
+.macro-ask-code { font-size: 12px; color: var(--ds-text-secondary); margin-bottom: 12px; }
+.macro-ask-code summary { cursor: pointer; }
+.macro-ask-code pre { margin-top: 6px; padding: 10px; max-height: 35vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ds-text-primary); background: var(--ds-bg-primary); border: 1px solid var(--ds-border); border-radius: 4px; }
 @keyframes hash-cursor-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 .hash-command-list { max-height: 200px; overflow-y: auto; padding: 4px 0; }
 .hash-command-list::-webkit-scrollbar { width: 5px; }
