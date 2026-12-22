@@ -5139,6 +5139,8 @@ app.get('/api/tmux-sessions', (req, res) => {
 });
 
 app.post('/api/settings', (req, res) => {
+  // Macros change only through /api/macros/:name, which is for a person (personOnly).
+  if (req.body) delete req.body.macros;
   const warnings = applySettingsFromBody(req.body, settings);
   saveSettings();
   broadcastSettings();
@@ -5155,13 +5157,25 @@ app.post('/api/settings', (req, res) => {
 
 // --- Macros: the user's own # commands ---
 
+// Routes for a person in the page: they refuse the bearer token every agent holds and require
+// our own Origin, like approving a project mod. A macro runs with the page's authority when the
+// user types its name, so an agent must not be able to write one, or swap the code of one they
+// trust. And `say` types into any tab, which an agent may do only through meta_type's consent.
+function personOnly(req, res, next) {
+  if (req.headers.authorization) {
+    return res.status(403).json({ error: 'Macros are for a person in Deep Steve, not the API token' });
+  }
+  if (!security.isAllowedOrigin(req.headers.origin)) return res.status(403).json({ error: 'Forbidden: Origin not allowed' });
+  next();
+}
+
 function saveMacros(macros) {
   applySettingsFromBody({ macros }, settings);
   saveSettings();
   broadcastSettings();
 }
 
-app.put('/api/macros/:name', (req, res) => {
+app.put('/api/macros/:name', personOnly, (req, res) => {
   const macro = { name: req.params.name, code: req.body?.code };
   if (!isMacro(macro)) return res.status(400).json({ error: 'A macro needs a one-word name and code' });
   const i = settings.macros.findIndex(m => m.name === macro.name);
@@ -5169,7 +5183,7 @@ app.put('/api/macros/:name', (req, res) => {
   res.json(macro);
 });
 
-app.delete('/api/macros/:name', (req, res) => {
+app.delete('/api/macros/:name', personOnly, (req, res) => {
   const rest = settings.macros.filter(m => m.name !== req.params.name);
   if (rest.length === settings.macros.length) return res.status(404).json({ error: 'No such macro' });
   saveMacros(rest);
@@ -6684,11 +6698,14 @@ app.post('/api/shells/:id/autonomous', (req, res) => {
 // A macro's `say(text)` (public/js/macros.js). It reaches a working agent mid-turn, the way a
 // person typing does, and waits behind a dialog. A plain terminal has no prompt to wait for,
 // so there it is a command line, answered once its Enter is in: two in a row stay two lines.
-app.post('/api/shells/:id/say', async (req, res) => {
+app.post('/api/shells/:id/say', personOnly, async (req, res) => {
   const id = req.params.id;
   const e = shells.get(id);
   if (!e) return res.status(404).json({ error: 'That tab has closed' });
-  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  // A macro may be passing on text from anywhere. Control characters are keys here: they could
+  // interrupt the agent, or end a paste and type the rest. Only line breaks and tabs are text.
+  const text = (typeof req.body?.text === 'string' ? req.body.text : '')
+    .replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '').trim();
   if (!text) return res.status(400).json({ error: 'say() needs some text' });
   log(`[API] say to ${id} (len=${text.length})`);
   if (e.agentType === 'terminal') await submitToShell(id, text, null, { source: 'macro' });

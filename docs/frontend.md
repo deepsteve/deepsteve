@@ -36,6 +36,13 @@ saves one (or replaces it), `#<name>` runs it, `#delete_macro <name>` removes it
 - `say` posts to `/api/shells/:id/say`. It reaches a working agent mid-turn and waits behind a
   dialog, like `#autonomous`; in a plain terminal the text runs as a command. Several arrive in
   the order they were said, and a failed one shows as a toast whether or not the code awaited it.
+- **Only a person writes a macro or says something.** `/api/macros/:name` and `say` refuse the
+  bearer token every agent holds and require our own Origin (`personOnly` in server.js), and
+  `POST /api/settings` ignores `macros`. A macro runs with the page's authority, and `say` would
+  otherwise be a `meta_type` with no consent step. Like the project-mod approval, this stops an
+  agent using its token, not one that forges a browser request with it.
+- `say` drops control characters other than line breaks and tabs. In a plain terminal each line
+  still runs as a command, so a macro there should only say text you trust.
 - The name is one word, stored lowercase, and can't be a built-in's.
 - Code is compiled before it is saved. A refused definition keeps the palette open with the
   reason, so nothing typed is lost. An error while running shows as a toast and in the console.

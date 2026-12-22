@@ -1,6 +1,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert');
-const { httpGet, httpPost, BASE_URL, AUTH_TOKEN } = require('../helpers/ws-client');
+const { httpGet, httpPost, personHeaders, BASE_URL, AUTH_TOKEN } = require('../helpers/ws-client');
 
 describe('Settings API', () => {
   it('POST /api/settings updates a setting', async () => {
@@ -47,12 +47,22 @@ describe('Settings API', () => {
 
   it('PUT and DELETE /api/macros/:name change one macro and leave the rest', async () => {
     const send = (method, name, body) => fetch(`${BASE_URL}/api/macros/${name}`, {
-      method, headers: { Authorization: `Bearer ${AUTH_TOKEN}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+      method, headers: { ...personHeaders(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
     });
     const macros = async () => (await httpGet('/api/settings')).macros;
     assert.strictEqual((await send('PUT', 'one', { code: '1' })).status, 200);
     assert.strictEqual((await send('PUT', 'two', { code: '2' })).status, 200);
     assert.strictEqual((await send('PUT', 'one', { code: '3' })).status, 200);
+    assert.deepStrictEqual(await macros(), [{ name: 'one', code: '3' }, { name: 'two', code: '2' }]);
+
+    // Not with the token agents hold, and not through the settings route either.
+    for (const method of ['PUT', 'DELETE']) {
+      const res = await fetch(`${BASE_URL}/api/macros/one`, {
+        method, headers: { Authorization: `Bearer ${AUTH_TOKEN}`, 'Content-Type': 'application/json' }, body: '{"code":"9"}',
+      });
+      assert.strictEqual(res.status, 403);
+    }
+    await httpPost('/api/settings', { macros: [{ name: 'one', code: '9' }] });
     assert.deepStrictEqual(await macros(), [{ name: 'one', code: '3' }, { name: 'two', code: '2' }]);
 
     assert.strictEqual((await send('PUT', 'Bad.Name', { code: '1' })).status, 400);

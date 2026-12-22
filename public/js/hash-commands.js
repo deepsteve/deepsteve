@@ -548,7 +548,9 @@ export function beforeSend(data, container, term) {
       const cmdName = (spaceIdx >= 0 ? text.slice(0, spaceIdx) : text).toLowerCase();
       const arg = spaceIdx >= 0 ? text.slice(spaceIdx + 1) : '';
       const cmd = allCommands().find(c => c.name === cmdName);
-      if (cmd && submitted && !cmd.problem?.(arg)) {
+      // A whole definition in one chunk is always a paste, so its line break isn't an Enter.
+      const entered = submitted && cmd?.id !== 'set_macro';
+      if (cmd && entered && !cmd.problem?.(arg)) {
         executeCommand(cmd, arg);
         return true;
       }
@@ -557,7 +559,7 @@ export function beforeSend(data, container, term) {
       if (cmd) {
         activate(container);
         handleText(text);
-        if (submitted) handleEnter();
+        if (entered) handleEnter();
         return true;
       }
     }

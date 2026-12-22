@@ -357,4 +357,10 @@ async function cleanupSessions(clients, extraIds = []) {
   await new Promise(r => setTimeout(r, 500));
 }
 
-module.exports = { WsClient, httpGet, httpPost, httpDelete, cleanupSessions, BASE_URL, AUTH_TOKEN };
+/** What the browser sends: the auth cookie (named for the port, #675) and our own Origin. */
+function personHeaders() {
+  const port = new URL(BASE_URL).port || '3000';
+  return { Cookie: `ds_auth_${port}=${AUTH_TOKEN}`, Origin: `http://localhost:${port}` };
+}
+
+module.exports = { WsClient, httpGet, httpPost, httpDelete, cleanupSessions, personHeaders, BASE_URL, AUTH_TOKEN };

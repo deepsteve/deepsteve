@@ -648,3 +648,11 @@ test('a say that fails is reported even when the code did not await it', async (
   const say = async () => { throw new Error('That tab has closed'); };
   await assert.rejects(runMacro({ name: 'a', code: "say('hi')" }, { say }), /That tab has closed/);
 });
+
+test('a pasted definition waits for Enter even when the paste ends in a line break', async () => {
+  const { calls, key } = await setup();
+  assert.strictEqual(key('#set_macro hello { alert(1) }\r'), true);
+  assert.deepStrictEqual(calls, []);
+  key('\r');
+  assert.deepStrictEqual(calls, [['set_macro', 'hello', '{ alert(1) }']]);
+});
