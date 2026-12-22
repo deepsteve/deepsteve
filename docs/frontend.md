@@ -27,6 +27,7 @@ question right matters: a wrong yes makes a literal `#` untypeable.
 
 **Macros** (`public/js/macros.js`) are hash commands the user defines. `#set_macro <name> {code}`
 saves one (or replaces it), `#<name>` runs it, `#delete_macro <name>` removes it.
+Ideas that are not built are in [macros-future.md](macros-future.md).
 
 - The code is JavaScript, run in the browser window it was entered in as the body of an async
   function, with the page's own authority. `await` and `import()` work; the braces are optional.
