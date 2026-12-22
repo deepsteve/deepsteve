@@ -4,6 +4,7 @@ const { stateDir } = require('../../paths');
 const { z } = require('zod');
 
 const CHAT_FILE = path.join(stateDir(), 'agent-chat.json');
+const LOCKS_FILE = path.join(stateDir(), 'agent-chat-locks.json');
 
 function formatTimestamp(ts) {
   const d = new Date(ts);
@@ -31,7 +32,10 @@ function formatTimestamp(ts) {
 
 let data = { channels: {}, nextId: 1 };
 
-// In-memory lock state — ephemeral, cleared on restart (correct: crashed holders shouldn't keep locks)
+// Held locks are saved to LOCKS_FILE and restored on start: a daemon restart doesn't stop the
+// holder, which is still using the resource. A holder that crashed loses its lock when its own
+// timeout runs out, restart or not. Queues are not saved, because a waiter's call dies with its
+// connection; its retry queues behind the restored holder.
 const locks = new Map(); // resource → { holder, acquiredAt, timeoutMs, timer, queue: [{ requester, resolve, timeoutMs, timer }] }
 const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -49,6 +53,31 @@ function saveData() {
   } catch {}
 }
 
+function saveLocks(log) {
+  const held = [...locks].map(([resource, { holder, acquiredAt, timeoutMs }]) => ({
+    resource, holder, acquiredAt, timeoutMs, expiresAt: acquiredAt + timeoutMs,
+  }));
+  try {
+    fs.mkdirSync(path.dirname(LOCKS_FILE), { recursive: true });
+    const tmp = `${LOCKS_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, locks: held }, null, 2));
+    fs.renameSync(tmp, LOCKS_FILE);
+  } catch (e) {
+    log(`[agent-chat] could not save locks, a restart would drop them: ${e.message}`);
+  }
+}
+
+function loadLocks(log) {
+  try {
+    const saved = JSON.parse(fs.readFileSync(LOCKS_FILE, 'utf8')).locks;
+    return saved.filter(l => l && typeof l.resource === 'string' && typeof l.holder === 'string'
+      && [l.acquiredAt, l.timeoutMs, l.expiresAt].every(Number.isFinite));
+  } catch (e) {
+    if (e.code !== 'ENOENT') log(`[agent-chat] could not read saved locks: ${e.message}`);
+    return [];
+  }
+}
+
 function ensureChannel(name) {
   if (!data.channels[name]) {
     data.channels[name] = { messages: [] };
@@ -60,7 +89,7 @@ function ensureChannel(name) {
  * Initialize MCP tools. Returns tool definitions keyed by name.
  */
 function init(context) {
-  const { broadcast } = context;
+  const { broadcast, log = () => {} } = context;
 
   function broadcastChat() {
     broadcast({ type: 'agent-chat', channels: data.channels });
@@ -75,13 +104,15 @@ function init(context) {
     broadcastChat();
   }
 
-  function grantLock(resource, holder, timeoutMs) {
+  // A restored lock passes its original acquiredAt, so the timer covers only the time left.
+  function grantLock(resource, holder, timeoutMs, acquiredAt = Date.now()) {
     const timer = setTimeout(() => {
       postToLocks(`[auto-released] ${holder}'s lock on \`${resource}\` expired after ${Math.round(timeoutMs / 1000)}s`);
       releaseLockInternal(resource);
-    }, timeoutMs);
+    }, acquiredAt + timeoutMs - Date.now());
     const existingQueue = locks.has(resource) ? locks.get(resource).queue : [];
-    locks.set(resource, { holder, acquiredAt: Date.now(), timeoutMs, timer, queue: existingQueue });
+    locks.set(resource, { holder, acquiredAt, timeoutMs, timer, queue: existingQueue });
+    saveLocks(log);
   }
 
   function releaseLockInternal(resource) {
@@ -99,8 +130,25 @@ function init(context) {
       });
     } else {
       locks.delete(resource);
+      saveLocks(log);
     }
   }
+
+  function restoreLocks() {
+    const saved = loadLocks(log).filter(l => !locks.has(l.resource));
+    const live = saved.filter(l => l.expiresAt > Date.now());
+    const expired = saved.filter(l => !live.includes(l));
+    for (const { resource, holder, timeoutMs, expiresAt } of live) {
+      grantLock(resource, holder, timeoutMs, expiresAt - timeoutMs);
+      const left = Math.round((expiresAt - Date.now()) / 1000);
+      postToLocks(`[restored] ${holder} still holds lock on \`${resource}\` after a server restart (auto-releases in ${left}s)`);
+    }
+    for (const { resource, holder } of expired) {
+      postToLocks(`[auto-released] ${holder}'s lock on \`${resource}\` expired while the server was down`);
+    }
+    if (expired.length) saveLocks(log);
+  }
+  restoreLocks();
 
   return {
     send_message: {
