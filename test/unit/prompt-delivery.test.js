@@ -448,6 +448,19 @@ test('#732: a dialog on an idle-looking screen holds the prompt instead of answe
   assert.strictEqual(delivered.length, 1);
 });
 
+test('a new session\'s first prompt waits for the folder to be trusted, instead of answering "No, exit"', async () => {
+  const h = makeHarness({ waitingForInput: false, screen: 'waiting' });
+  h.entry.composerLines = DIALOGS.TRUST_FOLDER;
+  h.deliverPromptWhenReady(ID, 'Work on task #1');
+  for (let i = 0; i < 5; i++) { h.advance(DEADLINE_MS); h.sweep(); await h.runDue(); }
+  assert.deepStrictEqual(h.submits, []);
+  h.entry.composerLines = COMPOSER.EMPTY_COMPOSER;
+  h.sweep();
+  h.advance(500);
+  await h.runDue();
+  assert.deepStrictEqual(h.submits.map((s) => s.text), ['Work on task #1']);
+});
+
 test('#732: a prompt armed behind a turn waits out the dialog the turn ends on', async () => {
   const h = makeHarness({ waitingForInput: false, screen: 'working' });
   h.entry.composerLines = COMPOSER.WORKING_EMPTY_COMPOSER;

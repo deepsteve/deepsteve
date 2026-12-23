@@ -73,6 +73,11 @@ const DIALOG_FOOTER_RE =
 
 const PERMISSION_Q_RE = /^Do you want to\b/i;
 
+// The prompt Claude Code opens with in a folder it has not been trusted in. Its options carry no
+// numbers and its cursor row, `❯ No, exit`, looks like a composer, so it is known by its question,
+// on a row of its own. Missing it costs the session: a prompt typed there answers "No, exit".
+const TRUST_Q_RE = /^Trust this folder\?$/;
+
 // A key hint drawn INSIDE the option run — Claude Code puts one under the last option
 // of the plan-approval gate. It is not a wrapped label, and folding it in names the
 // button "Tell Claude what to change shift+tab to approve with this feedback".
@@ -142,7 +147,8 @@ function tailOf(lines) {
  * Is a modal dialog on screen right now?
  *
  * Returns { kind, footerIndex } (the index is into the internal tail slice, not into
- * the caller's array — parseDialog is the only consumer that needs it) or null.
+ * the caller's array — parseDialog is the only consumer that needs it) or null. The folder-trust
+ * prompt also carries its `question`, because parseDialog cannot read its options.
  */
 function detectDialog(lines) {
   const tail = tailOf(lines);
@@ -165,11 +171,16 @@ function detectDialog(lines) {
   }
   if (below > FOOTER_TAIL_ROWS) return null;
 
+  const stop = Math.max(0, footerIndex - BLOCK_ROWS);
+  for (let i = footerIndex - 1; i >= stop; i--) {
+    const question = stripBorders(tail[i]);
+    if (TRUST_Q_RE.test(question)) return { kind: 'permission', footerIndex, question };
+  }
+
   // Above the footer: at least one numbered option, or this is prose that merely
   // happens to contain a hint phrase.
   let sawOption = false;
   let kind = 'question';
-  const stop = Math.max(0, footerIndex - BLOCK_ROWS);
   for (let i = footerIndex - 1; i >= stop; i--) {
     const line = str(tail[i]);
     if (COMPOSER_ROW_RE.test(line)) break;
@@ -604,7 +615,7 @@ function askingSummary(lines) {
   const detected = detectDialog(lines);
   if (!detected) return null;
   const parsed = parseDialog(lines);
-  const text = parsed ? str(parsed.headline || parsed.question).replace(/\s+/g, ' ').trim() : '';
+  const text = str(parsed ? parsed.headline || parsed.question : detected.question).replace(/\s+/g, ' ').trim();
   return {
     kind: detected.kind,
     text: text.length > ASKING_TEXT_MAX ? text.slice(0, ASKING_TEXT_MAX - 1) + '\u2026' : text,

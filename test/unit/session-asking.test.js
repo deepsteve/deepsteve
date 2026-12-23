@@ -108,3 +108,14 @@ test('the text is bounded, one line, and says when it was cut', () => {
   assert.ok(a.text.endsWith('…'));
   assert.ok(!a.text.includes('\n'));
 });
+
+test('the folder-trust prompt counts as asking, wherever its cursor is, and only while it is up', () => {
+  const asking = askingSummary(fx.TRUST_FOLDER);
+  assert.strictEqual(asking.kind, 'permission');
+  assert.strictEqual(asking.text, 'Trust this folder?');
+  const moved = fx.TRUST_FOLDER.map((l) => l.replace(' ❯ No, exit', '   No, exit').replace('   Yes, I', ' ❯ Yes, I'));
+  assert.strictEqual(askingSummary(moved).text, 'Trust this folder?');
+  // Answered: Claude Code draws its composer below, or an agent merely quotes the words.
+  assert.strictEqual(askingSummary([...fx.TRUST_FOLDER, fx.RULE, '❯ ', fx.RULE]), null);
+  assert.strictEqual(askingSummary(['⏺ It asks "Trust this folder?" first. Press esc to cancel.']), null);
+});

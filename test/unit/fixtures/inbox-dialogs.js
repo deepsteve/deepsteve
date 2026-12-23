@@ -307,8 +307,26 @@ const PLAN_PATH_IN_PROSE = [
   '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt',
 ];
 
+// Claude Code 2.1.357, opened in a folder it has not been trusted in. No numbers on the options,
+// and the cursor starts on the one that ends the session.
+const TRUST_FOLDER = [
+  '',
+  RULE,
+  ' Trust this folder?',
+  '',
+  ' /private/tmp/proj',
+  '',
+  ' Files here can run code without asking. Learn more',
+  '',
+  ' ❯ No, exit',
+  '   Yes, I trust this folder',
+  '',
+  ' enter to confirm · esc to cancel',
+];
+
 module.exports = {
   RULE,
+  TRUST_FOLDER,
   PERMISSION_WRAPPED,
   PERMISSION_CURSOR_MID,
   PERMISSION_CURSOR_LAST,
