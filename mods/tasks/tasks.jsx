@@ -611,7 +611,9 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
   const [showAllSessions, setShowAllSessions] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const sessions = task.sessions || [];
-  const shownSessions = showAllSessions ? sessions : sessions.slice(0, SESSIONS_SHOWN);
+  const onIt = (s) => !isDone && (s.working || s.queued);
+  const otherSessions = sessions.filter(s => !onIt(s));
+  const shownSessions = showAllSessions ? otherSessions : otherSessions.slice(0, SESSIONS_SHOWN);
 
   const handleCheckToggle = useCallback((lineIndex) => {
     const lines = task.description.split('\n');
@@ -649,6 +651,16 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
         }}>
           {task.title}
         </div>
+        {/* Directly under the title in both views: under the description they would be off the
+            screen on a long task. An agent on the task shows here too, as the result of a click. */}
+        {!isDone && (
+          <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap', alignItems: 'center', ...(PAD ? { marginTop: 0, minHeight: RULE } : {}) }}>
+            <AgentButtons task={task} openAgent={openAgent} projects={projects} onError={onError} />
+            {sessions.filter(onIt).map(s => (
+              <SessionBadge key={s.id} session={s} now={now} onOpen={(session) => onOpenSession(task, session)} />
+            ))}
+          </div>
+        )}
         {!compact && renderDescription(task.description, handleCheckToggle)}
         {!compact && (
           <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap', ...(PAD ? { marginTop: 0, alignItems: 'center', minHeight: RULE } : {}) }}>
@@ -688,7 +700,6 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
                 in progress
               </span>
             )}
-            {!isDone && <AgentButtons task={task} openAgent={openAgent} projects={projects} onError={onError} />}
           </div>
         )}
         {!compact && (
@@ -696,9 +707,9 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
             {shownSessions.map(s => (
               <SessionBadge key={s.id} session={s} now={now} onOpen={(session) => onOpenSession(task, session)} />
             ))}
-            {sessions.length > SESSIONS_SHOWN && (
+            {otherSessions.length > SESSIONS_SHOWN && (
               <button type="button" onClick={() => setShowAllSessions(v => !v)} style={chipButtonStyle}>
-                {showAllSessions ? 'fewer' : `+${sessions.length - SESSIONS_SHOWN} more`}
+                {showAllSessions ? 'fewer' : `+${otherSessions.length - SESSIONS_SHOWN} more`}
               </button>
             )}
             <button

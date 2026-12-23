@@ -801,6 +801,9 @@ takes every session off the task.
 - **New agent**: `POST /api/tasks/:id/start`, which spawns the default agent in the task's project
   with the task as its prompt. A task with no project asks which one rather than guess.
 
+The two buttons, and the badge of any agent working on the task or queued for it, sit directly under
+the title in the full and the compact view: below a long description they are off the screen.
+
 Both prompts end by asking for `complete_task`. Tests: `test/unit/tasks-sessions.test.js`,
 `tasks-app.test.js`, and the `afterTurn` cases in `prompt-delivery.test.js`.
 
