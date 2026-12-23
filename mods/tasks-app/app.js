@@ -40,7 +40,7 @@ let screenTimer = null;
 let composerMode = null;
 let resetArmed = false;
 const chosenSession = new Map();  // taskId -> the session the user picked in the chip row
-const startChoice = new Map();    // taskId -> the project directory the user picked for + Session
+const startChoice = new Map();    // taskId -> the project directory the user picked for New agent
 const screenState = new Map();    // sessionId -> 'busy' | 'idle' | 'unknown', from the last read
 let api = null;                   // the taskApp the loaded view holds
 
@@ -323,7 +323,7 @@ function timeAgo(ms) {
 }
 
 /**
- * The project picker for + Session. It never guesses: a task whose project is unknown (written
+ * The project picker for New agent. It never guesses: a task whose project is unknown (written
  * before #719 attached a caller, or added in the app) shows "Choose a project…" and the button
  * stays off until the user names one. Defaulting to the first project is how another project's task
  * got a session in deepsteve-experimental.
@@ -403,8 +403,8 @@ function render() {
     screen.classList.add('hidden');
     empty.classList.remove('hidden');
     empty.innerHTML = task.project
-      ? 'No session for this task yet.<br><span>Press <b>+ Session</b> to start one.</span>'
-      : 'No session for this task yet, and no project.<br><span>Choose the project it belongs to, then press <b>+ Session</b>.</span>';
+      ? 'No session for this task yet.<br><span>Press <b>New agent</b> to start one.</span>'
+      : 'No session for this task yet, and no project.<br><span>Choose the project it belongs to, then press <b>New agent</b>.</span>';
     return;
   }
   bar.classList.remove('hidden');

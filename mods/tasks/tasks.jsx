@@ -70,6 +70,8 @@ function formatTimeAgo(ms, now) {
 
 /** The words after a session's name on its badge. The server decides `state`; see tools.js. */
 function sessionStatusText(session, now) {
+  if (session.state === 'live' && session.working) return 'working';
+  if (session.queued) return 'queued';
   if (session.state === 'closed') return session.closedAt ? `closed ${formatTimeAgo(session.closedAt, now)}` : 'closed';
   if (session.state === 'saved') return 'not running';
   if (session.state === 'gone') return 'gone';
@@ -107,6 +109,82 @@ async function postJSON(url, body) {
 function openTaskSession(taskId, sessionId) {
   const windowId = window.deepsteve?.getWindowId?.() || null;
   return postJSON(`/api/tasks/${taskId}/sessions/${encodeURIComponent(sessionId)}/open`, { windowId });
+}
+
+/**
+ * Give an open task to an agent: the one in the tab that is open, or a new one. A new one starts in
+ * the task's project. A task with no project asks which, because any default would be a guess.
+ */
+function AgentButtons({ task, openAgent, projects, onError }) {
+  const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const dirs = projects.filter(p => !p.archived).flatMap(p => (p.dirs || []).map(dir => ({
+    dir, label: p.dirs.length > 1 ? `${p.name} · ${basename(dir)}` : p.name,
+  })));
+  const here = openAgent && (task.sessions || []).find(s => s.id === openAgent.id);
+  const hasIt = !!here && (here.working || here.queued);
+  const canOpen = !!openAgent && !hasIt;
+  const canStart = !!task.project || dirs.length > 0;
+
+  const send = async (url, body) => {
+    setBusy(true);
+    try {
+      await postJSON(url, body);
+      setChoosing(false);
+    } catch (e) {
+      onError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const start = (cwd) => send(`/api/tasks/${task.id}/start`, { cwd, windowId: window.deepsteve?.getWindowId?.() || null });
+
+  const style = (on) => ({
+    ...chipButtonStyle,
+    whiteSpace: 'nowrap',
+    color: C.accent,
+    border: `1px solid ${C.accentEdge}`,
+    ...(on && !busy ? {} : { opacity: 0.45, cursor: 'default' }),
+  });
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={!canOpen || busy}
+        onClick={() => send(`/api/tasks/${task.id}/work`, { sessionId: openAgent.id })}
+        title={!openAgent ? 'The open tab is not an agent'
+          : hasIt ? `"${openAgent.name}" already has this task`
+            : `Have "${openAgent.name}" work on this task`}
+        style={style(canOpen)}
+      >
+        &#9654; Open agent
+      </button>
+      <button
+        type="button"
+        disabled={!canStart || busy}
+        onClick={() => (task.project ? start(task.project.dir) : setChoosing(v => !v))}
+        title={!canStart ? 'Add a project first, for the agent to work in'
+          : task.project ? `Start a new agent in ${task.project.name} to work on this task`
+            : 'Start a new agent to work on this task'}
+        style={style(canStart)}
+      >
+        &#9654; New agent
+      </button>
+      {choosing && !task.project && (
+        <select
+          value=""
+          disabled={busy}
+          onChange={(e) => { if (e.target.value) start(e.target.value); }}
+          title="Start the agent in this project"
+          style={{ fontSize: 11, padding: '1px 4px', maxWidth: '100%', background: C.field, color: C.text, border: `1px solid ${C.border}`, borderRadius: 4 }}
+        >
+          <option value="">Choose a project&hellip;</option>
+          {dirs.map(d => <option key={d.dir} value={d.dir} title={d.dir}>{d.label}</option>)}
+        </select>
+      )}
+    </>
+  );
 }
 
 function SessionBadge({ session, now, onOpen }) {
@@ -525,7 +603,7 @@ function useRuledRow(rowRef, colRef) {
   }, []);
 }
 
-function TaskItem({ task, compact, now, onToggle, onDelete, onDescriptionUpdate, onOpenSession }) {
+function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, onDelete, onDescriptionUpdate, onOpenSession }) {
   const isDone = task.status === 'done';
   const rowRef = useRef(null);
   const colRef = useRef(null);
@@ -610,6 +688,7 @@ function TaskItem({ task, compact, now, onToggle, onDelete, onDescriptionUpdate,
                 in progress
               </span>
             )}
+            {!isDone && <AgentButtons task={task} openAgent={openAgent} projects={projects} onError={onError} />}
           </div>
         )}
         {!compact && (
@@ -667,6 +746,8 @@ function TasksPanel() {
   const [projectOnly, setProjectOnly] = useState(true);
   const [activeProjectId, setActiveProjectId] = useState(null);
   const [projects, setProjects] = useState([]);
+  const [tabs, setTabs] = useState([]);           // this window's tabs, and the one that is open
+  const [openTabId, setOpenTabId] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [history, setHistory] = useState(null);   // { taskId, session } while a history is up
   const [notice, setNotice] = useState(null);
@@ -677,6 +758,7 @@ function TasksPanel() {
     let unsubSessions = null;
     let unsubProjects = null;
     let unsubActiveProject = null;
+    let unsubOpenTab = null;
     let refreshTimer = null;
     let sessionsTimer = null;
 
@@ -695,6 +777,7 @@ function TasksPanel() {
 
       let lastIds = null;
       unsubSessions = window.deepsteve.onSessionsChanged((list) => {
+        setTabs(list || []);
         const ids = (list || []).map(s => s.id).sort().join(',');
         if (lastIds !== null && ids !== lastIds) {
           clearTimeout(sessionsTimer);
@@ -703,6 +786,7 @@ function TasksPanel() {
         lastIds = ids;
       });
       refreshTimer = setInterval(refresh, REFRESH_MS);
+      unsubOpenTab = window.deepsteve.onActiveSessionChanged((id) => setOpenTabId(id || null));
 
       // The rail's projects, for the toggle's label, and which one is selected.
       if (window.deepsteve.onContextsChanged) {
@@ -750,6 +834,7 @@ function TasksPanel() {
       if (unsubSessions) unsubSessions();
       if (unsubProjects) unsubProjects();
       if (unsubActiveProject) unsubActiveProject();
+      if (unsubOpenTab) unsubOpenTab();
       clearInterval(refreshTimer);
       clearTimeout(sessionsTimer);
     };
@@ -841,6 +926,8 @@ function TasksPanel() {
       return next;
     });
   }, []);
+
+  const openAgent = tabs.find(s => s.id === openTabId && s.kind === 'agent') || null;
 
   // Get unique session tags for filter dropdown
   const tags = [...new Set(tasks.map(t => t.session_tag).filter(Boolean))];
@@ -995,6 +1082,9 @@ function TasksPanel() {
               task={task}
               compact={compactView}
               now={now}
+              openAgent={openAgent}
+              projects={projects}
+              onError={setNotice}
               onToggle={toggleStatus}
               onDelete={deleteTask}
               onDescriptionUpdate={updateDescription}

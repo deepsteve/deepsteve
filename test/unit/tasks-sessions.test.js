@@ -49,8 +49,15 @@ function harness() {
   saved['S-nocwd'] = { cwd: MISSING, name: 'Moved', closed: true, closedAt: 2000 };
 
   let stateSaves = 0;
+  const prompts = [];   // what deliverPromptWhenReady was handed; run() is the moment it is typed
+  const personOnly = () => {};
   const ctx = {
     shells,
+    personOnly,
+    deliverPromptWhenReady: (id, text, opts) => prompts.push({
+      id, text, opts,
+      run: () => { if (opts.skipIf(id)) return 'skipped'; opts.onDeliver(id); return 'typed'; },
+    }),
     getSavedSession: (id) => saved[id] || null,
     saveState: () => { stateSaves++; },
     broadcast: (m) => broadcasts.push(m),
@@ -63,9 +70,10 @@ function harness() {
   };
 
   const routes = {};
+  const gates = {};
   const app = {
     get: (p, ...h) => { routes['GET ' + p] = h[h.length - 1]; },
-    post: (p, ...h) => { routes['POST ' + p] = h[h.length - 1]; },
+    post: (p, ...h) => { routes['POST ' + p] = h[h.length - 1]; gates['POST ' + p] = h.slice(0, -1); },
     delete: (p, ...h) => { routes['DELETE ' + p] = h[h.length - 1]; },
   };
   const registered = tools.init(ctx);
@@ -98,11 +106,17 @@ function harness() {
   });
 
   const workOn = async (id, shellId) => (await registered.work_on_task.handler({ id }, shellId ? caller(shellId) : undefined)).content[0].text;
+  const work = (id, sessionId) => call('POST /api/tasks/:id/work', { params: { id: String(id) }, body: { sessionId } });
+  const setStatus = (id, status) => call('POST /api/tasks/:id/status', { params: { id: String(id) }, body: { status } });
+  const close = (sessionId) => {   // what closing a tab does: off the live map, a tombstone behind it
+    saved[sessionId] = { ...shells.get(sessionId), closed: true, closedAt: 5000 };
+    shells.delete(sessionId);
+  };
   const sessionTaskPings = () => broadcasts.filter((m) => m.type === 'session-tasks');
 
   return {
     shells, saved, deliveries, broadcasts, sent, reloadClients, tools: registered, call, addTask, wireTask, storedTask, attach, detach, open,
-    workOn, sessionTaskPings, stateSaves: () => stateSaves,
+    workOn, work, setStatus, close, prompts, gates, personOnly, caller, sessionTaskPings, stateSaves: () => stateSaves,
   };
 }
 
@@ -156,10 +170,10 @@ test('every session state is read from the daemon as the list goes out', async (
   h.attach(id, 'S-saved');
 
   assert.deepStrictEqual(h.wireTask(id).sessions, [
-    { id: 'S-live', label: 'Fix login', state: 'live', closedAt: null, working: false },
-    { id: 'S-closed', label: 'Old work', state: 'closed', closedAt: 1000, working: false },
+    { id: 'S-live', label: 'Fix login', state: 'live', closedAt: null, working: false, queued: false },
+    { id: 'S-closed', label: 'Old work', state: 'closed', closedAt: 1000, working: false, queued: false },
     // No name anywhere: the folder is the label, as a tab would show it.
-    { id: 'S-saved', label: path.basename(PROJECT), state: 'saved', closedAt: null, working: false },
+    { id: 'S-saved', label: path.basename(PROJECT), state: 'saved', closedAt: null, working: false, queued: false },
   ]);
 });
 
@@ -168,7 +182,7 @@ test('a purged session is "gone" and keeps the name it was attached with', async
   const id = await h.addTask('purged', 'S-live');
   h.attach(id, 'S-closed');
   delete h.saved['S-closed'];   // what pruneClosedSessions() does to an old tombstone
-  assert.deepStrictEqual(h.wireTask(id).sessions[1], { id: 'S-closed', label: 'Old work', state: 'gone', closedAt: null, working: false });
+  assert.deepStrictEqual(h.wireTask(id).sessions[1], { id: 'S-closed', label: 'Old work', state: 'gone', closedAt: null, working: false, queued: false });
 });
 
 test('a live session that closes reads as closed on the next list, with no task write', async () => {
@@ -177,7 +191,7 @@ test('a live session that closes reads as closed on the next list, with no task 
   const before = fs.readFileSync(TASKS_FILE, 'utf8');
   h.shells.delete('S-live');
   h.saved['S-live'] = { cwd: PROJECT, name: 'Fix login', closed: true, closedAt: 5000 };
-  assert.deepStrictEqual(h.wireTask(id).sessions[0], { id: 'S-live', label: 'Fix login', state: 'closed', closedAt: 5000, working: false });
+  assert.deepStrictEqual(h.wireTask(id).sessions[0], { id: 'S-live', label: 'Fix login', state: 'closed', closedAt: 5000, working: false, queued: false });
   assert.strictEqual(fs.readFileSync(TASKS_FILE, 'utf8'), before);
 });
 
@@ -280,7 +294,7 @@ test('work_on_task keeps the task on the caller\'s own record, attaches it, and 
   assert.deepStrictEqual(h.shells.get('S-two').task, { id, title: 'write the notes' }, 'on the shell entry, which state.json carries');
   assert.ok(h.stateSaves() > 0, 'and the daemon was told to save it');
   assert.deepStrictEqual(h.storedTask(id).sessions, [{ id: 'S-two', name: 'Notes' }], 'attached, so the panel badges it');
-  assert.strictEqual(h.storedTask(id).status, 'in-progress', 'a pending task is started');
+  assert.strictEqual(h.wireTask(id).status, 'in-progress', 'a pending task is started');
 
   // Every window hears it, on both channels, so a tile updates without asking.
   const ping = h.sessionTaskPings().at(-1);
@@ -329,4 +343,156 @@ test('a second call moves the session, null takes it off, and refusals change no
   assert.strictEqual(h.shells.get('S-live').task, null);
   assert.match(await h.workOn(a), /Only a Deep Steve session/);
   assert.match(await h.workOn(a, 'S-unknown'), /Only a Deep Steve session/);
+});
+
+// ── pending, in progress, done ───────────────────────────────────────────────
+
+test('a task is in progress only while a session is on it: closing or moving on puts it back', async () => {
+  const h = harness();
+  const a = await h.addTask('a', 'S-live');
+  const b = await h.addTask('b');
+  assert.strictEqual(h.wireTask(a).status, 'pending', 'adding a task is not working on it');
+
+  await h.workOn(a, 'S-live');
+  assert.strictEqual(h.wireTask(a).status, 'in-progress');
+  assert.strictEqual(h.storedTask(a).status, 'pending', 'read off the session, never stored');
+
+  await h.workOn(b, 'S-live');
+  assert.strictEqual(h.wireTask(a).status, 'pending', 'it moved to b');
+  assert.strictEqual(h.wireTask(b).status, 'in-progress');
+
+  h.close('S-live');
+  assert.strictEqual(h.wireTask(b).status, 'pending', 'nobody is working on it now');
+  assert.strictEqual(h.wireTask(b).sessions[0].working, false);
+
+  h.shells.set('S-live', { ...h.saved['S-live'], closed: undefined });
+  assert.strictEqual(h.wireTask(b).status, 'in-progress', 'reopened, it is still that session\'s task');
+});
+
+test('a session waiting to be resumed after a restart keeps its task in progress', async () => {
+  const h = harness();
+  const id = await h.addTask('restart', 'S-live');
+  await h.workOn(id, 'S-live');
+  h.saved['S-live'] = { ...h.shells.get('S-live') };   // persisted, not closed, not running yet
+  h.shells.delete('S-live');
+  assert.strictEqual(h.wireTask(id).status, 'in-progress');
+});
+
+test('done stays done when the session that did it is still open, and unticking it frees the session', async () => {
+  const h = harness();
+  const id = await h.addTask('finish', 'S-live');
+  await h.workOn(id, 'S-live');
+  await h.tools.complete_task.handler({ id });
+  assert.strictEqual(h.wireTask(id).status, 'done');
+  assert.strictEqual(h.wireTask(id).sessions[0].working, false);
+
+  h.setStatus(id, 'pending');
+  assert.strictEqual(h.wireTask(id).status, 'pending');
+  assert.strictEqual(h.shells.get('S-live').task, null);
+  assert.strictEqual(h.sessionTaskPings().at(-1).tasks['S-live'], null, 'and its tile hears so');
+});
+
+test('an agent setting a task in-progress takes it; one set by hand is stored, until a session takes it', async () => {
+  const h = harness();
+  const mine = await h.addTask('mine');
+  await h.tools.update_task.handler({ id: mine, status: 'in-progress' }, h.caller('S-live'));
+  assert.strictEqual(h.shells.get('S-live').task.id, mine);
+  assert.strictEqual(h.storedTask(mine).status, 'pending');
+
+  // Another session saying so does not take it away from the one working on it.
+  h.shells.set('S-two', { cwd: PROJECT, name: 'Two' });
+  await h.tools.update_task.handler({ id: mine, status: 'in-progress' }, h.caller('S-two'));
+  assert.strictEqual(h.shells.get('S-two').task, undefined);
+
+  const byHand = await h.addTask('by hand');
+  h.setStatus(byHand, 'in-progress');
+  assert.strictEqual(h.storedTask(byHand).status, 'in-progress');
+  assert.match(await h.workOn(byHand, 'S-two'), /in-progress/);
+  h.close('S-two');
+  assert.strictEqual(h.wireTask(byHand).status, 'pending', 'it ended with the session that took it');
+});
+
+test('work_on_task says who else is on the task', async () => {
+  const h = harness();
+  const id = await h.addTask('shared', 'S-live');
+  await h.workOn(id, 'S-live');
+  h.shells.set('S-two', { cwd: PROJECT, name: 'Two' });
+  assert.match(await h.workOn(id, 'S-two'), /Also working on it: Fix login \(S-live\)\./);
+});
+
+// ── "Open agent": handing a task to a session that is already open ───────────
+
+test('an open agent is queued for the task, and working on it once the prompt is typed', async () => {
+  const h = harness();
+  const id = await h.addTask('hand over');
+  await h.tools.update_task.handler({ id, description: 'line one\r\nline two\x03\x1b' });
+  assert.strictEqual(h.work(id, 'S-live').status, 200);
+
+  assert.strictEqual(h.prompts.length, 1);
+  const [p] = h.prompts;
+  assert.strictEqual(p.id, 'S-live');
+  assert.match(p.text, new RegExp(`^Work on task #${id} from the Deep Steve task list: hand over\n\nline one\nline two\n\n`));
+  assert.match(p.text, new RegExp(`complete_task tool \\(id ${id}\\)`));
+  assert.ok(!/[\x00-\x08\x0b-\x1f]/.test(p.text), 'a control character is a key in a terminal');
+  assert.deepStrictEqual([p.opts.midTurn, p.opts.afterTurn], [true, true], 'after its turn, and never onto a draft');
+
+  let s = h.wireTask(id).sessions[0];
+  assert.deepStrictEqual([s.id, s.queued, s.working], ['S-live', true, false]);
+  assert.strictEqual(h.wireTask(id).status, 'pending', 'it has not started yet');
+  assert.strictEqual(h.shells.get('S-live').task, undefined, 'whatever it is on now is still its task');
+
+  h.work(id, 'S-live');
+  assert.strictEqual(h.prompts.length, 1, 'a second click does not send it twice');
+
+  assert.strictEqual(p.run(), 'typed');
+  s = h.wireTask(id).sessions[0];
+  assert.deepStrictEqual([s.queued, s.working], [false, true]);
+  assert.strictEqual(h.wireTask(id).status, 'in-progress');
+  h.work(id, 'S-live');
+  assert.strictEqual(h.prompts.length, 1, 'nor to an agent already on it');
+});
+
+test('a queued task that is finished, deleted, detached or already taken is not typed', async () => {
+  const h = harness();
+  const give = async (title) => { const id = await h.addTask(title); h.work(id, 'S-live'); return id; };
+  const finished = await give('finished');
+  await h.tools.complete_task.handler({ id: finished });
+  const deleted = await give('deleted');
+  h.call('DELETE /api/tasks/:id', { params: { id: String(deleted) } });
+  const detached = await give('detached');
+  h.detach(detached, 'S-live');
+  const taken = await give('taken');
+  await h.workOn(taken, 'S-live');   // it read the list and started on its own
+  const closed = await give('closed');
+  const entry = h.shells.get('S-live');
+  h.shells.delete('S-live');
+  assert.deepStrictEqual(h.prompts.map((p) => p.run()), ['skipped', 'skipped', 'skipped', 'skipped', 'skipped']);
+  assert.deepStrictEqual(entry.queuedTasks, [closed]);
+});
+
+test('detaching the session that is working on a task takes it off', async () => {
+  const h = harness();
+  const id = await h.addTask('off', 'S-live');
+  await h.workOn(id, 'S-live');
+  h.detach(id, 'S-live');
+  assert.strictEqual(h.shells.get('S-live').task, null);
+  assert.strictEqual(h.wireTask(id).status, 'pending');
+});
+
+test('a task is handed only to a running agent, only while it is open, and only by a person', async () => {
+  const h = harness();
+  const id = await h.addTask('refusals');
+  h.shells.set('S-shell', { cwd: PROJECT, name: 'zsh', agentType: 'terminal' });
+  h.shells.set('S-attach', { cwd: PROJECT, name: 'tmux', agentType: 'tmux-attach' });
+  // In a shell the task's text would run as commands.
+  assert.strictEqual(h.work(id, 'S-shell').body.error, 'not-an-agent');
+  assert.strictEqual(h.work(id, 'S-attach').body.error, 'not-an-agent');
+  assert.strictEqual(h.work(id, 'S-closed').body.error, 'session-gone');
+  assert.strictEqual(h.work(9999, 'S-live').status, 404);
+  h.setStatus(id, 'done');
+  assert.strictEqual(h.work(id, 'S-live').body.error, 'task-done');
+  assert.deepStrictEqual(h.prompts, []);
+  assert.deepStrictEqual(h.storedTask(id).sessions, []);
+  // It types into any tab, so the token every agent holds must not open it.
+  assert.deepStrictEqual(h.gates['POST /api/tasks/:id/work'], [h.personOnly]);
 });

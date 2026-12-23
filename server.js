@@ -3020,6 +3020,10 @@ function observeCodexReadiness(entry, id, data) {
  * delay; otherwise arm a level-triggered pending delivery that
  * servePendingDelivery serves as soon as the screen reads idle, with a deadline
  * so an unreadable screen can't park the prompt forever (#607).
+ *
+ * `midTurn` types into a working agent as soon as its composer is empty. `afterTurn` with it
+ * waits for the turn to end first and keeps the rest of the mid-turn rules: a draft is stashed
+ * rather than typed onto, and there is no deadline.
  */
 function deliverPromptWhenReady(id, prompt, options = {}) {
   const e = shells.get(id);
@@ -3091,7 +3095,7 @@ function drainPromptQueue(id) {
     if (readAsking(live)) {
       log(`[deliverPrompt] id=${id} a dialog opened before the prompt was typed — holding it until the dialog is answered (len=${prompt.length})`);
       live.pendingDelivery = options.midTurn
-        ? { submit: submitAndNotify, midTurn: true, len: prompt.length, armedAt: Date.now(), dialogLogged: true }
+        ? { submit: submitAndNotify, midTurn: true, afterTurn: !!options.afterTurn, len: prompt.length, armedAt: Date.now(), dialogLogged: true }
         : { submit: submitAndNotify, deadline: Date.now() + readyMs, len: prompt.length, readyMs, dialogLogged: true };
       return;
     }
@@ -3151,8 +3155,8 @@ function drainPromptQueue(id) {
   // decision-tab click arrive minutes late behind a long turn. Its gate is the
   // composer instead: see servePendingDelivery.
   if (options.midTurn && config.screenMarkers) {
-    log(`[deliverPrompt] id=${id} arming mid-turn delivery (waits only for an empty composer)`);
-    e.pendingDelivery = { submit: submitAndNotify, midTurn: true, len: prompt.length, armedAt: Date.now() };
+    log(`[deliverPrompt] id=${id} arming ${options.afterTurn ? 'after-turn delivery (waits for the turn to end and an empty composer)' : 'mid-turn delivery (waits only for an empty composer)'}`);
+    e.pendingDelivery = { submit: submitAndNotify, midTurn: true, afterTurn: !!options.afterTurn, len: prompt.length, armedAt: Date.now() };
     servePendingDelivery(e, id, classifyScreenState(e));
     return;
   }
@@ -3224,6 +3228,9 @@ function servePendingDelivery(e, id, state) {
   const pending = e.pendingDelivery;
   if (!pending) return;
   if (pending.midTurn) {
+    // A task the user handed to a busy agent (mods/tasks) is its next piece of work, not a
+    // note about this one.
+    if (pending.afterTurn && state === 'working') { pending.armedAt = Date.now(); return; }
     // Working or idle alike, type only into a composer we can SEE is empty. Typing on
     // top of a draft merged a person's half-sentence into the answer. null is a
     // dialog, whose cursor would take our keystrokes as its answer, or a screen we
@@ -5167,10 +5174,11 @@ app.post('/api/settings', (req, res) => {
 // Routes for a person in the page: they refuse the bearer token every agent holds and require
 // our own Origin, like approving a project mod. A macro runs with the page's authority when the
 // user types its name, so an agent must not be able to write one, or swap the code of one they
-// trust. And `say` types into any tab, which an agent may do only through meta_type's consent.
+// trust. And `say` and Tasks' work route type into any tab, which an agent may do only through
+// meta_type's consent.
 function personOnly(req, res, next) {
   if (req.headers.authorization) {
-    return res.status(403).json({ error: 'Macros are for a person in Deep Steve, not the API token' });
+    return res.status(403).json({ error: 'This is for a person in Deep Steve, not the API token' });
   }
   if (!security.isAllowedOrigin(req.headers.origin)) return res.status(403).json({ error: 'Forbidden: Origin not allowed' });
   next();

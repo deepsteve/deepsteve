@@ -156,12 +156,12 @@ test('start spawns the default agent in a project directory and attaches the new
   assert.strictEqual(h.spawns[0].cwd, PROJECT);
   assert.strictEqual(h.spawns[0].agentType, 'codex');
   assert.strictEqual(h.spawns[0].windowId, 'W1');
-  assert.strictEqual(h.spawns[0].prompt, undefined);
+  assert.match(h.spawns[0].prompt, new RegExp(`^Work on task #${id} from the Deep Steve task list: start me\\n`), 'and is told what to do');
   assert.deepStrictEqual(h.storedTask(id).sessions, [{ id: r.body.id, name: 'start me' }]);
   // Started for the task, so the session is working on it: its own record says so, and the task
   // is under way.
   assert.deepStrictEqual(h.shells.get(r.body.id).task, { id, title: 'start me' });
-  assert.strictEqual(h.storedTask(id).status, 'in-progress');
+  assert.strictEqual(h.wireTask(id).status, 'in-progress');
 });
 
 test('start refuses a directory no project registers, and a window that is not connected gets no tab', async () => {

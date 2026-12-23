@@ -411,7 +411,7 @@ Supported types: `"boolean"` (rendered as a checkbox) and `"number"` (rendered a
   "name": "Tasks",
   "version": "0.4.0",
   "minDeepsteveVersion": "0.3.0",
-  "description": "Task list for human actions, populated by Agent sessions",
+  "description": "Task list for you and your agents",
   "enabledByDefault": true,
   "entry": "index.html",
   "display": "panel",
@@ -447,7 +447,8 @@ Returns the deepsteve version string (e.g. `"0.3.0"`).
 
 ### `getSessions()`
 Returns an array of session objects with the current state of all sessions:
-`{id, name, cwd, waitingForInput, asking, type}`. `asking` is null, or `{kind, text, fp}`
+`{id, name, cwd, waitingForInput, asking, type, kind}`. `kind` is `agent` or `terminal` for a
+session (both have `type: 'terminal'`), or the tab's own type. `asking` is null, or `{kind, text, fp}`
 while the session is showing a dialog ([sessions.md](sessions.md#asking)).
 
 ### `focusSession(id)`
@@ -778,6 +779,31 @@ daemon's `enabledMods` and `modBackendsOn` settings are the server half; see
 
 ## Tasks
 
+**A task is pending, then in-progress while a session is working on it, then done.** In-progress is
+read off the sessions as the list goes out (`statusOf()`), from the task each one says it is on
+(`entry.task`, below), and is not stored. So a session that closes or moves to another task puts
+this one back to pending, and reopening it picks the task up again; a session waiting to be resumed
+after a restart still counts. Only `done` is stored, and an `in-progress` somebody set by hand
+with no session on the task, which is dropped when a session takes it. Setting `pending` outright
+takes every session off the task.
+
+**Who starts a task:**
+
+- **An agent, by itself**, with `work_on_task`. `list_tasks` ends with how to take one. An agent
+  that sets `in-progress` through `update_task` takes the task too, unless another session has it.
+- **Open agent**, on each open task in the panel and on the pad: `POST /api/tasks/:id/work` with
+  the tab in front. The task is typed into that agent with `deliverPromptWhenReady`'s
+  `midTurn` + `afterTurn`, so it waits for the turn to end and a half-typed draft is stashed and
+  put back. Until it is typed the session is attached and marked `queued` (in memory, on the shell
+  entry), and finishing, deleting or detaching the task cancels it. The route is `personOnly`,
+  because it types into any tab, and it refuses a plain terminal, where the text would run as
+  commands. The bridge's `getSessions()` rows carry `kind`, which is how the panel knows.
+- **New agent**: `POST /api/tasks/:id/start`, which spawns the default agent in the task's project
+  with the task as its prompt. A task with no project asks which one rather than guess.
+
+Both prompts end by asking for `complete_task`. Tests: `test/unit/tasks-sessions.test.js`,
+`tasks-app.test.js`, and the `afterTurn` cases in `prompt-delivery.test.js`.
+
 **A task links to the sessions that worked on it, live or closed (#719).**
 
 - The session that calls `add_task` is attached automatically, by its shell id (`callerShellId`).
@@ -797,10 +823,10 @@ next to its id, which `state.json` carries through a restart, a close and a rest
 (`restoreTaskRef()` in `server.js`). So the task is part of the session's own Deep Steve context.
 
 - **Writers.** `work_on_task({ id })` from the session itself (it names only its caller; `id: null`
-  takes it off, and a second call moves it — one task at a time), and the Tasks app's start route,
-  whose new session is working on the task it was started for. Either one also attaches the
-  session to the task and moves a pending task to in-progress. `complete_task` leaves the
-  reference alone, so a finished session still says what it finished.
+  takes it off, and a second call moves it — one task at a time), `update_task` to in-progress,
+  and the user's Open agent and New agent. Each also attaches the session to the task, which is
+  what puts it in progress. `complete_task` leaves the reference alone, so a finished session
+  still says what it finished.
 - **Only the id is the reference.** `sessionTask(entry)` reads the task's title, status and
   description as they go out, the way a task reads its sessions' state; the stored title is shown
   only once the task has been deleted (status `"deleted"`).
@@ -869,9 +895,10 @@ a view freely: a broken view cannot lose a task or strand a session.
 - **The terminal pane** polls `GET /api/tasks/:id/sessions/:sessionId/screen` (plain text, via
   `linesSync`). Opening goes through #719's open route. A live tab in this window is an
   [excursion](#excursions--for-apps-only), so ⌘↑/⌘↓ walk the view's order (`taskApp.setOrder`).
-- **+ Session** is `POST /api/tasks/:id/start`. It spawns the default agent server-side, because
-  the bridge's `createSession` cannot return the id the task needs, and it attaches the new
-  session. It refuses any cwd that is not a registered project's directory.
+- **New agent** is `POST /api/tasks/:id/start`, the panel's own button. It spawns the default agent
+  server-side, because the bridge's `createSession` cannot return the id the task needs, gives it
+  the task as its prompt, and attaches it. It refuses any cwd that is not a registered project's
+  directory.
 - A task's `project` is derived as the list goes out, from the first session whose cwd sits inside
   a project directory. It is never stored.
 - The rail badge is `GET /api/tasks/count`, the tasks that are not done.

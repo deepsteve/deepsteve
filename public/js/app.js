@@ -582,6 +582,8 @@ function getSessionList() {
     waitingForInput: s.projectAgent ? !!s.asking : (s.waitingForInput || false),
     asking: s.asking || null,
     type: s.type || 'terminal',
+    // An agent and a plain shell are both `type: 'terminal'`; this tells them apart.
+    kind: tabKind(s),
     projectAgent: !!s.projectAgent,
   }));
 }

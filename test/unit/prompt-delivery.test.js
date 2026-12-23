@@ -389,6 +389,31 @@ test('midTurn: two answers in a row both go in while the turn runs', async () =>
   assert.deepStrictEqual(h.submits.map((s) => s.text), ['first', 'second']);
 });
 
+test('afterTurn: held while the agent works, however long, then typed once the turn ends', async () => {
+  const h = makeHarness({ waitingForInput: false, screen: 'working' });
+  h.deliverPromptWhenReady(ID, 'next task', { midTurn: true, afterTurn: true });
+  for (let i = 0; i < 90; i++) { h.advance(1000); h.setScreen('working'); h.sweep(); await h.runDue(); }
+  assert.strictEqual(h.submits.length, 0, 'typed into a running turn');
+  h.entry.composerLines = COMPOSER.EMPTY_COMPOSER;
+  h.setScreen('waiting');
+  h.sweep();
+  await h.runDue();
+  assert.deepStrictEqual(h.submits.map((s) => s.text), ['next task']);
+});
+
+test('afterTurn: a draft in an idle composer is stashed, never typed onto', async () => {
+  const h = makeHarness({ waitingForInput: true, screen: 'waiting' });
+  h.entry.composerLines = COMPOSER.WORKING_USER_DRAFT;
+  h.deliverPromptWhenReady(ID, 'next task', { midTurn: true, afterTurn: true });
+  await h.runDue();
+  assert.deepStrictEqual(h.entry.keys, ['\x13']);
+  assert.strictEqual(h.submits.length, 0);
+  h.entry.composerLines = COMPOSER.IDLE_STASHED_EMPTY;
+  h.sweep();
+  await h.runDue();
+  assert.deepStrictEqual(h.submits.map((s) => s.text), ['next task']);
+});
+
 test('without midTurn a working session still holds the prompt for the turn to end', async () => {
   const h = makeHarness({ waitingForInput: false, screen: 'working' });
   h.deliverPromptWhenReady(ID, 'issue prompt');

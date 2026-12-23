@@ -122,7 +122,7 @@ suite off the production daemon and off the developer's tmux socket.
 
 deepsteve provides MCP tools available to all sessions:
 - **Agent Chat**: `send_message`, `read_messages`, `list_channels`
-- **Tasks**: `add_task`, `update_task`, `complete_task`, `list_tasks`
+- **Tasks**: `add_task`, `update_task`, `work_on_task`, `complete_task`, `list_tasks`
 - **Activity**: `post_activity`
 - **Browser Console**: `browser_eval`, `browser_console`
 - **Screenshots**: `screenshot_capture`

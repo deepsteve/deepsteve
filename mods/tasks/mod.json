@@ -2,7 +2,7 @@
   "name": "Tasks",
   "version": "0.10.0",
   "minDeepsteveVersion": "0.4.0",
-  "description": "Task list for human actions, populated by Agent sessions",
+  "description": "Task list for you and your agents",
   "enabledByDefault": true,
   "entry": "index.html",
   "display": "panel",

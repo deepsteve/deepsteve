@@ -50,36 +50,98 @@ function sessionEntry(id) {
   return ctx.shells.get(id) || (ctx.getSavedSession ? ctx.getSavedSession(id) : null) || null;
 }
 
+/** Attach a session to a task (#719), once, under the name it has now. The caller saves. */
+function attachSession(task, sessionId, name) {
+  if (sessionRefs(task).some(r => r.id === sessionId)) return false;
+  task.sessions = [...sessionRefs(task), { id: sessionId, name: name || null }];
+  return true;
+}
+
+// ── A task's status ──────────────────────────────────────────────────────────
+//
+// pending -> in-progress -> done. A task is in progress while a session is working on it, which is
+// the session's own record (`entry.task`, below), so it is read off the sessions as the list goes
+// out and not stored: a session that closes or moves to another task puts this one back to pending
+// with no write, and reopening it picks the task up again. Only 'done', and an 'in-progress' that
+// somebody set by hand with no session on it, are stored.
+
+/** Is this session's record on this task? A closed one is not, until it is reopened. */
+const holdsTask = (entry, task) => !!(entry && !entry.closed && entry.task && entry.task.id === task.id);
+
+/** The attached sessions working on a task now. Nobody is working on a finished one. */
+function workers(task) {
+  return task.status === 'done' ? [] : sessionRefs(task).filter(r => holdsTask(sessionEntry(r.id), task));
+}
+
+function statusOf(task) {
+  return task.status === 'pending' && workers(task).length ? 'in-progress' : task.status;
+}
+
+/** Tasks the user handed to a busy session, which it is given when its turn ends. In memory, like
+ *  the prompt queue they wait in: they go with the session. */
+const isQueued = (entry, taskId) => !!(entry && (entry.queuedTasks || []).includes(taskId));
+function unqueue(entry, taskId) {
+  if (isQueued(entry, taskId)) entry.queuedTasks = entry.queuedTasks.filter(id => id !== taskId);
+}
+
+/** Take a session off a task: not waiting to start it, and not working on it. */
+function releaseSession(sessionId, task) {
+  const entry = sessionEntry(sessionId);
+  unqueue(entry, task.id);
+  if (!holdsTask(entry, task)) return false;
+  entry.task = null;
+  return true;
+}
+
 /**
- * One stored reference -> what the panel draws: { id, label, state, closedAt }.
+ * Set a task's status outright. 'pending' means nobody is working on it, so it takes every session
+ * off. 'done' leaves them on it, so a finished session still says what it finished, but nobody is
+ * given it any more.
+ */
+function setTaskStatus(task, status) {
+  task.status = status;
+  const cleared = [];
+  for (const { id } of sessionRefs(task)) {
+    if (status === 'done') unqueue(sessionEntry(id), task.id);
+    if (status === 'pending' && releaseSession(id, task)) cleared.push(id);
+  }
+  if (cleared.length && typeof ctx.saveState === 'function') ctx.saveState();
+  saveTasks();
+  broadcastTasks(cleared);
+}
+
+/**
+ * One stored reference -> what the panel draws: { id, label, state, closedAt, working, queued }.
  *
  * state is 'live' (a running shell), 'closed' (a tombstone, reopenable with --resume), 'saved'
  * (a record that is neither running nor closed — restorable all the same) or 'gone' (the
  * retention sweep purged the tombstone, and there is nothing left to reopen).
+ *
+ * working: this session is on the task now. queued: it has been given the task and starts it when
+ * its turn ends.
  */
-function describeSession(ref, taskId) {
+function describeSession(ref, task) {
   const live = ctx ? ctx.shells.get(ref.id) : null;
   const saved = live ? null : sessionEntry(ref.id);
   const entry = live || saved;
   const label = (entry && entry.name) || ref.name || (entry && entry.cwd ? path.basename(entry.cwd) : '') || ref.id;
-  // Whether that session says this is the task it is working on (work_on_task), off its own record.
-  const working = !!(entry && entry.task && taskId != null && entry.task.id === taskId);
-  if (live) return { id: ref.id, label, state: 'live', closedAt: null, working };
+  const working = task.status !== 'done' && holdsTask(entry, task);
+  if (live) return { id: ref.id, label, state: 'live', closedAt: null, working, queued: isQueued(live, task.id) };
   if (saved) {
     return {
       id: ref.id, label,
       state: saved.closed ? 'closed' : 'saved',
       closedAt: saved.closed ? (saved.closedAt || saved.lastActivity || null) : null,
-      working,
+      working, queued: false,
     };
   }
-  return { id: ref.id, label, state: 'gone', closedAt: null, working: false };
+  return { id: ref.id, label, state: 'gone', closedAt: null, working: false, queued: false };
 }
 
 // ── The task a session is working on ─────────────────────────────────────────
 //
 // The other direction from the references above. A session that says which task it is working on
-// (work_on_task, or being started from one by the Tasks app) keeps it on its own shell entry, next
+// (work_on_task, or being given one by the user in Tasks) keeps it on its own shell entry, next
 // to its id: `entry.task = { id, title }`, which state.json carries through a restart, a close and
 // a restore (server.js, restoreTaskRef). So it is part of the session's own context — what
 // get_session_info tells it, what list_sessions tells other sessions, what its overview tile shows.
@@ -94,7 +156,7 @@ function sessionTask(entry) {
   if (!ref || !Number.isInteger(ref.id)) return null;
   const t = tasks.find(x => x.id === ref.id);
   if (!t) return { id: ref.id, title: ref.title || null, status: 'deleted', description: '' };
-  return { id: t.id, title: t.title, status: t.status, description: t.description || '' };
+  return { id: t.id, title: t.title, status: statusOf(t), description: t.description || '' };
 }
 
 /** Tell every window what the live sessions that have a task are working on now (and `also`). */
@@ -117,22 +179,37 @@ function pingSessionTasks(also = []) {
 
 /**
  * Point a live session at a task, or at none (`task` null). Attaches the session to the task as
- * well (the #719 reference, so the panel badges it) and moves a pending task to in-progress.
+ * well (the #719 reference, so the panel badges it), which is what puts the task in progress. A
+ * stored 'in-progress' is dropped, because the session says it now and it has to end with it.
  */
 function setSessionTask(sessionId, task) {
   const entry = ctx && ctx.shells.get(sessionId);
   if (!entry) return false;
   entry.task = task ? { id: task.id, title: task.title } : null;
   if (task) {
-    if (!sessionRefs(task).some(r => r.id === sessionId)) {
-      task.sessions = [...sessionRefs(task), { id: sessionId, name: entry.name || null }];
-    }
-    if (task.status === 'pending') task.status = 'in-progress';
+    unqueue(entry, task.id);
+    attachSession(task, sessionId, entry.name);
+    if (task.status === 'in-progress') task.status = 'pending';
     saveTasks();
   }
   if (typeof ctx.saveState === 'function') ctx.saveState();
   broadcastTasks([sessionId]);
   return true;
+}
+
+/** An agent the user can hand a task to. In a plain shell its text would run as commands. */
+const isAgent = (entry) => !!entry && !entry.killed && entry.agentType !== 'terminal' && entry.agentType !== 'tmux-attach';
+
+/**
+ * What an agent is told when the user gives it a task. The text may have come from anywhere, and a
+ * control character is a key in a terminal, so only line breaks and tabs are kept.
+ */
+function taskPrompt(task) {
+  return [
+    `Work on task #${task.id} from the Deep Steve task list: ${task.title}`,
+    task.description,
+    `When it is finished, mark it done with the complete_task tool (id ${task.id}). If you don't have that tool, say that it is finished.`,
+  ].filter(Boolean).join('\n\n').replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '');
 }
 
 /**
@@ -167,7 +244,7 @@ const isOpen = (t) => t.status !== 'done';
 
 /** The task list as it goes over the wire: each reference decorated with its session's state. */
 function wireTasks() {
-  return tasks.map(t => ({ ...t, sessions: sessionRefs(t).map(r => describeSession(r, t.id)), project: taskProject(t) }));
+  return tasks.map(t => ({ ...t, status: statusOf(t), sessions: sessionRefs(t).map(r => describeSession(r, t)), project: taskProject(t) }));
 }
 
 /** Every directory of every registered project — the only places the Tasks app starts a session. */
@@ -206,18 +283,18 @@ const STATUS_WORDS = { open: 'open', pending: 'pending', 'in-progress': 'in-prog
 function statusMatches(task, status) {
   if (status === 'all') return true;
   if (status === 'open') return isOpen(task);
-  return task.status === status;
+  return statusOf(task) === status;
 }
 
 /** `withProject` adds each task's project, for a listing that spans projects. */
 function formatTaskList(filtered, { withProject = false } = {}) {
   if (filtered.length === 0) return 'No tasks found.';
   return filtered.map(t => {
-    const status = t.status === 'done' ? '[x]' : t.status === 'in-progress' ? '[~]' : '[ ]';
+    const status = { done: '[x]', 'in-progress': '[~]' }[statusOf(t)] || '[ ]';
     const priority = t.priority ? ` (${t.priority})` : '';
     const tag = t.session_tag ? ` [${t.session_tag}]` : '';
     const desc = t.description ? `\n    ${t.description}` : '';
-    const refs = sessionRefs(t).map(r => describeSession(r, t.id));
+    const refs = sessionRefs(t).map(r => describeSession(r, t));
     const sessions = refs.length
       ? `\n    sessions: ${refs.map(r => `${r.label} (${r.id}, ${r.state}${r.working ? ', working on it' : ''})`).join(', ')}`
       : '';
@@ -235,7 +312,7 @@ function init(context) {
 
   return {
     add_task: {
-      description: 'Add a task for the human to do. The calling session is attached to the task automatically, so the human can get back to this conversation from the task later.',
+      description: 'Add a task to the user\'s task list, for them to do or to give to an agent. The calling session is attached to the task automatically, so the user can get back to this conversation from the task later.',
       schema: {
         title: z.string().describe('Short title of the task'),
         description: z.string().optional().describe('Detailed description'),
@@ -269,17 +346,24 @@ function init(context) {
         id: z.number().describe('Task ID to update'),
         title: z.string().optional().describe('New title'),
         description: z.string().optional().describe('New description'),
-        status: z.enum(['pending', 'in-progress', 'done']).optional().describe('New status'),
+        status: z.enum(['pending', 'in-progress', 'done']).optional().describe('New status. in-progress means this session is working on the task, the same as work_on_task; pending means nobody is'),
         priority: z.enum(['low', 'medium', 'high']).optional().describe('New priority'),
       },
-      handler: async ({ id, title, description, status, priority }) => {
+      handler: async ({ id, title, description, status, priority }, extra) => {
         const task = tasks.find(t => t.id === id);
         if (!task) return { content: [{ type: 'text', text: `Task #${id} not found.` }] };
 
         if (title !== undefined) task.title = title;
         if (description !== undefined) task.description = description;
-        if (status !== undefined) task.status = status;
         if (priority !== undefined) task.priority = priority;
+        const callerId = callerShellId(extra);
+        if (status === 'in-progress' && callerId && ctx.shells.get(callerId)) {
+          // A session that starts a task is the one working on it, unless another already is.
+          if (task.status === 'done') task.status = 'pending';
+          if (!workers(task).length) setSessionTask(callerId, task);
+        } else if (status !== undefined) {
+          setTaskStatus(task, status);
+        }
         saveTasks();
         broadcastTasks();
         return { content: [{ type: 'text', text: `Task #${id} updated.` }] };
@@ -295,15 +379,13 @@ function init(context) {
         const task = tasks.find(t => t.id === id);
         if (!task) return { content: [{ type: 'text', text: `Task #${id} not found.` }] };
 
-        task.status = 'done';
-        saveTasks();
-        broadcastTasks();
+        setTaskStatus(task, 'done');
         return { content: [{ type: 'text', text: `Task #${id} marked as done.` }] };
       },
     },
 
     work_on_task: {
-      description: 'Say which task this session is working on, by its id from list_tasks. It is kept on this session\'s own record, next to its id, so it becomes part of this session\'s Deep Steve context: get_session_info returns it as `task`, other sessions see it on your row in list_sessions, and the user sees it on this tab\'s overview tile (⌘O). A pending task becomes in-progress, and this session is attached to it. A session works on one task at a time, so a second call moves it; pass id null when it is working on none. Call complete_task when the task is done.',
+      description: 'Take a task: say that this session is working on it, by its id from list_tasks. Call it when you start on a task from the list, whether you picked it or the user asked for it. It is kept on this session\'s own record, next to its id, so it becomes part of this session\'s Deep Steve context: get_session_info returns it as `task`, other sessions see it on your row in list_sessions, and the user sees it on this tab\'s overview tile (⌘O). The task is in-progress for as long as a session is working on it, and this session is attached to it. A session works on one task at a time, so a second call moves it; pass id null when it is working on none. Call complete_task when the task is done.',
       schema: {
         id: z.number().int().nullable().describe('The task id, or null for no task'),
       },
@@ -319,8 +401,10 @@ function init(context) {
         const task = tasks.find(t => t.id === id);
         if (!task) return { content: [{ type: 'text', text: `Task #${id} not found.` }] };
         setSessionTask(callerId, task);
+        const others = workers(task).filter(r => r.id !== callerId).map(r => `${describeSession(r, task).label} (${r.id})`);
+        const also = others.length ? ` Also working on it: ${others.join(', ')}.` : '';
         const desc = task.description ? `\n\n${task.description}` : '';
-        return { content: [{ type: 'text', text: `This session is working on task #${task.id}: "${task.title}" (${task.status}).${desc}` }] };
+        return { content: [{ type: 'text', text: `This session is working on task #${task.id}: "${task.title}" (${statusOf(task)}).${also}${desc}` }] };
       },
     },
 
@@ -361,6 +445,10 @@ function init(context) {
         if (hidden > 0) {
           const one = hidden === 1;
           lines.push('', `${hidden} more ${word ? `${word} ` : ''}task${one ? ' is' : 's are'} in another project or in none — scope: "all" lists ${one ? 'it' : 'them'}.`);
+        }
+        // Said here, where an agent is choosing one, rather than in every session's instructions.
+        if (caller && listed.some(t => statusOf(t) === 'pending')) {
+          lines.push('', 'To take a task, call work_on_task with its id, and complete_task when it is done.');
         }
         return { content: [{ type: 'text', text: lines.join('\n') }] };
       },
@@ -415,9 +503,7 @@ function registerRoutes(app, context) {
     if (!['pending', 'in-progress', 'done'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status' });
     }
-    task.status = status;
-    saveTasks();
-    broadcastTasks();
+    setTaskStatus(task, status);
     res.json({ task });
   });
 
@@ -439,6 +525,7 @@ function registerRoutes(app, context) {
     const id = parseInt(req.params.id);
     const idx = tasks.findIndex(t => t.id === id);
     if (idx === -1) return res.status(404).json({ error: 'Task not found' });
+    for (const ref of sessionRefs(tasks[idx])) unqueue(sessionEntry(ref.id), id);
     tasks.splice(idx, 1);
     saveTasks();
     broadcastTasks();
@@ -454,8 +541,7 @@ function registerRoutes(app, context) {
     const sessionId = req.body && typeof req.body.sessionId === 'string' ? req.body.sessionId : '';
     const entry = sessionEntry(sessionId);
     if (!entry) return res.status(404).json({ error: 'Session not found' });
-    if (!sessionRefs(task).some(s => s.id === sessionId)) {
-      task.sessions = [...sessionRefs(task), { id: sessionId, name: entry.name || null }];
+    if (attachSession(task, sessionId, entry.name)) {
       saveTasks();
       broadcastTasks();
     }
@@ -468,9 +554,12 @@ function registerRoutes(app, context) {
     if (!task) return res.status(404).json({ error: 'Task not found' });
     const kept = sessionRefs(task).filter(s => s.id !== req.params.sessionId);
     if (kept.length !== sessionRefs(task).length) {
+      // Off the task altogether: a session waiting to start it no longer will.
+      const cleared = releaseSession(req.params.sessionId, task) ? [req.params.sessionId] : [];
+      if (cleared.length && typeof ctx.saveState === 'function') ctx.saveState();
       task.sessions = kept;
       saveTasks();
-      broadcastTasks();
+      broadcastTasks(cleared);
     }
     res.json({ task });
   });
@@ -543,7 +632,39 @@ function registerRoutes(app, context) {
     res.json({ lines, state });
   });
 
-  // Start a new agent session for a task, in one of a registered project's directories, and attach
+  // Give a task to an agent that is already open: the user's "Open agent" button. It is typed into
+  // that agent's composer once its turn ends, and the task is the one it is working on from that
+  // moment; until then the session is attached and marked queued. It types into any tab, so it is
+  // for a person only: an agent doing that needs meta_type's consent.
+  app.post('/api/tasks/:id/work', context.personOnly, (req, res) => {
+    const id = parseInt(req.params.id);
+    const task = tasks.find(t => t.id === id);
+    if (!task) return res.status(404).json({ error: 'Task not found' });
+    if (task.status === 'done') return res.status(409).json({ error: 'task-done', message: 'This task is already done.' });
+    const sessionId = req.body && typeof req.body.sessionId === 'string' ? req.body.sessionId : '';
+    const entry = ctx.shells.get(sessionId);
+    // Not defensive: deliverPromptWhenReady is a silent no-op on a missing shell.
+    if (!entry || entry.killed) return res.status(409).json({ error: 'session-gone', message: 'That session has closed.' });
+    if (!isAgent(entry)) return res.status(409).json({ error: 'not-an-agent', message: 'The open tab is a terminal, not an agent.' });
+    if (!holdsTask(entry, task) && !isQueued(entry, id)) {
+      entry.queuedTasks = [...(entry.queuedTasks || []), id];
+      if (attachSession(task, sessionId, entry.name)) saveTasks();
+      broadcastTasks();
+      ctx.deliverPromptWhenReady(sessionId, taskPrompt(task), {
+        source: 'tasks',
+        midTurn: true,
+        afterTurn: true,
+        // Finished, deleted or detached while it waited: nothing to start.
+        skipIf: (sid) => !isQueued(ctx.shells.get(sid), id),
+        skipReason: `task #${id} was finished, deleted or detached before this session could start it`,
+        onDeliver: (sid) => setSessionTask(sid, task),
+      });
+      ctx.log(`[tasks] task #${id} -> given to ${sessionId}`);
+    }
+    res.json({ id: sessionId });
+  });
+
+  // Start a new agent session on a task, in one of a registered project's directories, and attach
   // it (#719's reference, so it gets a badge and survives a close like any other). The spawn is
   // server-side because the browser's createSession cannot hand back the id the task needs.
   app.post('/api/tasks/:id/start', (req, res) => {
@@ -562,6 +683,7 @@ function registerRoutes(app, context) {
       cwd,
       agentType: (ctx.settings && ctx.settings.defaultAgent) || 'claude',
       name,
+      prompt: taskPrompt(task),
       windowId: connectedWindow(req.body && req.body.windowId),
       source: `tasks #${id}`,
     });
@@ -569,10 +691,10 @@ function registerRoutes(app, context) {
       const err = result && result.error;
       return res.status(409).json({ error: (err && err.code) || 'spawn-failed', message: (err && err.message) || 'The session did not start' });
     }
-    task.sessions = [...sessionRefs(task), { id: result.id, name }];
+    attachSession(task, result.id, name);
     saveTasks();
-    // Started for this task, so it is the task the session is working on (setSessionTask saves,
-    // moves a pending task to in-progress and broadcasts).
+    // Started for this task, so it is the task the session is working on (setSessionTask saves
+    // and broadcasts).
     if (!setSessionTask(result.id, task)) broadcastTasks();
     ctx.log(`[tasks] task #${id} -> started ${result.id} in ${cwd}`);
     res.json({ id: result.id, tabDelivery: result.tabDelivery });
