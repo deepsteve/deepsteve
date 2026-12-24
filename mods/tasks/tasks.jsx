@@ -246,6 +246,34 @@ function AgentBadge({ session, here, lit, onOpen }) {
   );
 }
 
+/** Take a task off its agent, once the user has said yes. */
+function FreeButton({ onFree, lit }) {
+  const [asking, setAsking] = useState(false);
+  const askRef = useRef(null);
+  useEffect(() => { if (asking && askRef.current) askRef.current.scrollIntoView({ block: 'nearest' }); }, [asking]);
+  const half = (act, label, onClick, title) => (
+    <button type="button" data-act={act} className={lit === act ? 'lit' : undefined} onClick={onClick} title={title}>{label}</button>
+  );
+  if (!asking) {
+    return (
+      <div className="split small">
+        {half('free', 'Free this task', () => setAsking(true), 'Takes this task off its agent, so you can start it again')}
+      </div>
+    );
+  }
+  return (
+    <div ref={askRef}>
+      <div style={{ fontSize: 12, color: C.text, marginBottom: 6, ...(PAD ? { lineHeight: `${RULE}px`, marginBottom: 0 } : {}) }}>
+        Are you sure you want to free this task? Its agent won't be stopped.
+      </div>
+      <div className="split small">
+        {half('free-yes', 'Free it', onFree)}
+        {half('free-no', 'Cancel', () => setAsking(false))}
+      </div>
+    </div>
+  );
+}
+
 function SessionBadge({ session, now, onOpen }) {
   const status = sessionStatusText(session, now);
   const live = session.state === 'live';
@@ -747,17 +775,7 @@ const TaskItem = React.memo(function TaskItem({ task, compact, now, openTabId, o
             {agents.length === 0 ? (
               <AgentButtons task={task} openAgent={openAgent} projects={projects} onError={onError} lit={lit} />
             ) : (
-              <div className="split">
-                <button
-                  type="button"
-                  data-act="free"
-                  className={lit === 'free' ? 'lit' : undefined}
-                  onClick={() => onToggle(task.id, 'pending')}
-                  title="Takes this task off its agent, so you can start it again. The agent isn't stopped."
-                >
-                  Free this task
-                </button>
-              </div>
+              <FreeButton onFree={() => onToggle(task.id, 'pending')} lit={lit} />
             )}
           </div>
         )}

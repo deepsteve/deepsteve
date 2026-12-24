@@ -68,8 +68,8 @@
     .split button:last-child { border-radius: 0 5px 5px 0; border-left: 1px solid var(--split-edge); }
     .split button:hover:enabled { background: var(--split-hover); color: var(--split-accent); }
     .split button:active:enabled { background: var(--split-press); }
-    /* A single one, smaller: Free this task. */
-    .split button:only-child { padding: 1px 12px; border-left: 0; border-radius: 5px; font-size: 13px; }
+    .split button:only-child { border-left: 0; border-radius: 5px; }
+    .split.small button { padding: 1px 12px; font-size: 13px; }   /* Free this task, and its question */
     /* The one the arrow keys are on: Enter presses it. */
     .split button.lit:enabled, button.agent-badge.lit { background: var(--split-accent); color: var(--split-on-accent); }
     .split button:focus-visible { outline: 2px solid var(--split-accent); outline-offset: 1px; }

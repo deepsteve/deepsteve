@@ -813,7 +813,8 @@ task's sessions is `working` or `queued`):
   click in it gives.
 - A task an agent has is greyed out in place, under a badge that goes to that agent's tab. It has no
   Start or New Chat. Selected, it has **Free this task**, which sets it to pending: off its agent, for
-  one that dropped it without saying so. The agent is not stopped. The list is in the server's order whatever a task's status, so an agent taking
+  one that dropped it without saying so. It asks first, in the row (a mod's iframe has no
+  `window.confirm`). The agent is not stopped. The list is in the server's order whatever a task's status, so an agent taking
   one never moves it.
 - An agent can have several. The ones it was given and has not started say "Agent starts this next",
   then "Waiting for agent", by `order`, which `describeSession()` sends with `working` and `queued`.
