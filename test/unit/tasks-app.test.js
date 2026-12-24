@@ -156,6 +156,7 @@ test('start spawns the default agent in a project directory and attaches the new
   assert.strictEqual(h.spawns[0].cwd, PROJECT);
   assert.strictEqual(h.spawns[0].agentType, 'codex');
   assert.strictEqual(h.spawns[0].windowId, 'W1');
+  assert.strictEqual(h.spawns[0].background, false, 'the full-screen app shows the tab it started');
   assert.match(h.spawns[0].prompt, new RegExp(`^Work on task #${id} from the Deep Steve task list: start me\\n`), 'and is told what to do');
   assert.deepStrictEqual(h.storedTask(id).sessions, [{ id: r.body.id, name: 'start me' }]);
   // Started for the task, so the session is working on it: its own record says so, and the task
@@ -171,8 +172,9 @@ test('start refuses a directory no project registers, and a window that is not c
   assert.strictEqual(bad.status, 400);
   assert.strictEqual(h.spawns.length, 0);
 
-  h.call('POST /api/tasks/:id/start', { params: { id: String(id) }, body: { cwd: PROJECT, windowId: 'W-gone' } });
+  h.call('POST /api/tasks/:id/start', { params: { id: String(id) }, body: { cwd: PROJECT, windowId: 'W-gone', background: true } });
   assert.strictEqual(h.spawns[0].windowId, null);
+  assert.strictEqual(h.spawns[0].background, true, 'the panel leaves the user where they are');
 });
 
 test('a spawn that fails attaches nothing', async () => {

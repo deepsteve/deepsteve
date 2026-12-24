@@ -4381,6 +4381,8 @@ function tombstoneSession(id, entry, reason) {
     closedAt: Date.now(),
     closeReason: reason || closeReasons.get(id) || 'exited',
   };
+  // Every close passes here, and before its process has exited, which is when 'event' says 'close'.
+  sessionLog.emit('tombstoned', id);
 }
 
 // Shared epilogue for every engine onExit handler: tombstone → notify tabs →

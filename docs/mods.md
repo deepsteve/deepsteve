@@ -799,11 +799,23 @@ takes every session off the task.
   because it types into any tab, and it refuses a plain terminal, where the text would run as
   commands. The bridge's `getSessions()` rows carry `kind`, which is how the panel knows.
 - **New Chat**: `POST /api/tasks/:id/start`, which spawns the default agent in the task's project
-  with the task as its prompt. A task with no project asks which one rather than guess.
+  with the task as its prompt. A task with no project asks which one rather than guess. The panel
+  sends `background: true`, so the tab opens without taking the user out of the list; the
+  full-screen app does not, because it shows the terminal it started.
 
-They are the two halves of one button (`.split` in `mods/tasks/index.html`). It, and the badge of any
-agent working on the task or queued for it, sit directly under the title in the full and the compact
-view: below a long description they are off the screen.
+**The panel shows who has a task** (`mods/tasks/tasks.jsx`; an agent "has" a task while one of the
+task's sessions is `working` or `queued`):
+
+- Start and New Chat are the two halves of one button (`.split` in `index.html`), drawn only on the
+  selected task, directly under its title. A click selects, and so do up and down. Left and right
+  move between the halves, neither of which starts out lit, and Enter presses the lit one. The keys
+  need the panel to have the focus, which a click in it gives.
+- A task an agent has is greyed out in place, under a badge that goes to that agent's tab. It has no
+  Start or New Chat. The list is in the server's order whatever a task's status, so an agent taking
+  one never moves it.
+- The open tab's own task is also drawn above the list, outside its scroller, whatever the filters.
+- The filters are open, no agent, has agent and done. Open is the middle two together. They go by
+  the agents, not the stored status, so an `in-progress` set by hand is under "no agent".
 
 Both prompts end by asking for `complete_task`. Tests: `test/unit/tasks-sessions.test.js`,
 `tasks-app.test.js`, and the `afterTurn` cases in `prompt-delivery.test.js`.
@@ -818,7 +830,8 @@ Both prompts end by asking for `complete_task`. Tests: `test/unit/tasks-sessions
 - Tasks store only `sessions: [{ id, name }]` in `tasks.json`. Whether each session is live,
   closed, saved or gone is read from the daemon as `GET /api/tasks` and the `tasks` broadcast go
   out, and it is never written back.
-- A session closing does not re-send the list, so the panel re-reads it every minute and shortly
+- A session closing re-sends the list (`sessionLog`'s `tombstoned`, from `tombstoneSession()`), so its
+  task is free at once. One reopening does not, so the panel re-reads it every minute and shortly
   after its own tabs change.
 
 **A session can say which task it is working on (`work_on_task`).** That is the other direction,

@@ -310,6 +310,15 @@ function formatTaskList(filtered, { withProject = false } = {}) {
 function init(context) {
   ctx = context;
 
+  // A session that closes is off its task, and the panel greys out a task by who has it. Sent once
+  // the close is over: the entry is still on the live map while this fires.
+  if (context.sessionLog) {
+    context.sessionLog.on('tombstoned', (id) => {
+      if (!tasks.some(t => t.status !== 'done' && sessionRefs(t).some(r => r.id === id))) return;
+      setImmediate(() => broadcastTasks());
+    });
+  }
+
   return {
     add_task: {
       description: 'Add a task to the user\'s task list, for them to do or to give to an agent. The calling session is attached to the task automatically, so the user can get back to this conversation from the task later.',
@@ -685,6 +694,7 @@ function registerRoutes(app, context) {
       name,
       prompt: taskPrompt(task),
       windowId: connectedWindow(req.body && req.body.windowId),
+      background: !!req.body.background,
       source: `tasks #${id}`,
     });
     if (!result || result.error) {

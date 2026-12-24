@@ -14,6 +14,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { EventEmitter } = require('node:events');
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-sessions-'));
 const STATE = path.join(HOME, 'state');
@@ -51,8 +52,10 @@ function harness() {
   let stateSaves = 0;
   const prompts = [];   // what deliverPromptWhenReady was handed; run() is the moment it is typed
   const personOnly = () => {};
+  const sessionLog = new EventEmitter();
   const ctx = {
     shells,
+    sessionLog,
     personOnly,
     deliverPromptWhenReady: (id, text, opts) => prompts.push({
       id, text, opts,
@@ -110,6 +113,7 @@ function harness() {
   const setStatus = (id, status) => call('POST /api/tasks/:id/status', { params: { id: String(id) }, body: { status } });
   const close = (sessionId) => {   // what closing a tab does: off the live map, a tombstone behind it
     saved[sessionId] = { ...shells.get(sessionId), closed: true, closedAt: 5000 };
+    sessionLog.emit('tombstoned', sessionId);
     shells.delete(sessionId);
   };
   const sessionTaskPings = () => broadcasts.filter((m) => m.type === 'session-tasks');
@@ -418,6 +422,35 @@ test('work_on_task says who else is on the task', async () => {
   await h.workOn(id, 'S-live');
   h.shells.set('S-two', { cwd: PROJECT, name: 'Two' });
   assert.match(await h.workOn(id, 'S-two'), /Also working on it: Fix login \(S-live\)\./);
+});
+
+/** Past the setImmediate a close sends the list from. */
+const settle = () => new Promise((r) => setImmediate(r));
+
+test('closing the session that has a task sends the list again, with the task free', async () => {
+  const h = harness();
+  const id = await h.addTask('freed by a close');
+  await h.workOn(id, 'S-live');
+  assert.strictEqual(h.wireTask(id).status, 'in-progress');
+  await settle();   // what earlier tests' closes still had to send
+  h.broadcasts.length = 0;
+  h.close('S-live');
+  await settle();
+  const lists = h.broadcasts.filter((m) => m.type === 'tasks');
+  assert.strictEqual(lists.length, 1);
+  const task = lists[0].tasks.find((t) => t.id === id);
+  assert.strictEqual(task.status, 'pending');
+  assert.ok(!task.sessions.some((s) => s.working || s.queued));
+});
+
+test('a session no open task has closes without sending the list', async () => {
+  const h = harness();
+  h.shells.set('S-other', { cwd: PROJECT, name: 'Unrelated' });
+  await settle();
+  h.broadcasts.length = 0;
+  h.close('S-other');
+  await settle();
+  assert.strictEqual(h.broadcasts.filter((m) => m.type === 'tasks').length, 0);
 });
 
 // ── "Start": handing a task to a session that is already open ────────────────

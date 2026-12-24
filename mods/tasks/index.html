@@ -12,7 +12,25 @@
       overflow: auto;
     }
     #tasks-root { min-height: 100vh; }
-    /* One button in two halves. tasks.jsx sets the --split-* colors, which differ on the pad. */
+    /* tasks.jsx sets the --split-* colors on the panel's root; they differ on the pad. */
+    .task-list { outline: none; }
+    .task-list:focus-visible:not(:has(.selected)) { box-shadow: inset 0 0 0 2px var(--split-accent); }
+    .task-list .task-row { cursor: pointer; }
+    .task-list .task-row:hover { background: var(--row-hover); }
+    .task-list .task-row.selected { background: var(--split-hover); box-shadow: inset 3px 0 0 var(--split-accent); }
+    /* The agent on a task: a button that goes to its tab, or a plain label in that tab. */
+    .agent-badge {
+      font: 500 11px/18px system-ui;
+      padding: 0 8px;
+      border: 1px solid var(--split-press);
+      border-radius: 6px;
+      background: var(--split-hover);
+      color: var(--split-accent);
+      white-space: nowrap;
+    }
+    button.agent-badge { cursor: pointer; }
+    button.agent-badge:hover { background: var(--split-press); }
+    /* One button in two halves. */
     .split {
       display: inline-flex;
       border: 1px solid var(--split-edge);
@@ -32,6 +50,8 @@
     .split button:last-child { border-radius: 0 5px 5px 0; border-left: 1px solid var(--split-edge); }
     .split button:hover:enabled { background: var(--split-hover); color: var(--split-accent); }
     .split button:active:enabled { background: var(--split-press); }
+    /* The one the arrow keys are on: Enter presses it. */
+    .split button.lit:enabled, button.agent-badge.lit { background: var(--split-accent); color: var(--split-on-accent); }
     .split button:focus-visible { outline: 2px solid var(--split-accent); outline-offset: 1px; }
     .split button:disabled { color: var(--split-off); cursor: default; }
     body.pad .split button { line-height: 20px; } /* 28px tall with its border: one ruled line */

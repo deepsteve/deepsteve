@@ -1,6 +1,6 @@
 import * as React from 'react';
 import * as ReactDOM from 'react-dom/client';
-const { useState, useEffect, useCallback, useRef } = React;
+const { useState, useEffect, useLayoutEffect, useCallback, useRef } = React;
 
 // Opened from the app bar on a project's Desktop (desktop-apps.js loads the page with
 // ?desktop=1), Tasks is a legal pad: yellow paper ruled in blue, a red margin line, and a black
@@ -46,12 +46,26 @@ const PRIORITY_COLORS = {
   low: C.muted,
 };
 
-const STATUS_OPTIONS = ['all', 'pending', 'in-progress', 'done'];
+// A task an agent has stays in "open", greyed out, so starting one never makes it vanish.
+const FILTERS = [['open', 'open'], ['no-agent', 'no agent'], ['has-agent', 'has agent'], ['done', 'done']];
+// What a browser stored under the filters before these.
+const OLD_FILTERS = { all: 'open', pending: 'open', 'in-progress': 'has-agent' };
+
+/** The sessions on an open task now: working on it, or handed it and starting it next. */
+const agentsOn = (task) => (task.status === 'done' ? [] : (task.sessions || []).filter(s => s.working || s.queued));
+
+function matchesFilter(task, filter) {
+  if (filter === 'done') return task.status === 'done';
+  if (task.status === 'done') return false;
+  if (filter === 'no-agent') return agentsOn(task).length === 0;
+  if (filter === 'has-agent') return agentsOn(task).length > 0;
+  return true;
+}
 
 // A task's session badges, and the picker that adds them, collapse past this many (#719).
 const SESSIONS_SHOWN = 10;
 
-// A session closing does not re-broadcast the task list, so the panel re-reads it on this tick,
+// A session reopening does not re-broadcast the task list, so the panel re-reads it on this tick,
 // which also moves "closed 3 minutes ago" along.
 const REFRESH_MS = 60 * 1000;
 
@@ -94,8 +108,10 @@ const chipButtonStyle = {
   lineHeight: 'inherit',
 };
 
-/** The colors index.html's .split draws with. */
-const splitColors = {
+/** The colors index.html's classes draw with. */
+const cssColors = {
+  '--row-hover': C.wash,
+  '--split-on-accent': C.onAccent,
   '--split-bg': C.chip,
   '--split-edge': C.border,
   '--split-text': C.text,
@@ -123,19 +139,24 @@ function openTaskSession(taskId, sessionId) {
 }
 
 /**
- * Give an open task to an agent: Start hands it to the one in the selected tab, New Chat to a new
- * one. A new one starts in the task's project. A task with no project asks which, because any default would be a guess.
+ * Give the selected task to an agent: Start hands it to the one in the open tab, New Chat to a new
+ * one. A new one starts in the task's project. A task with no project asks which, because any
+ * default would be a guess. `lit` is the half the arrow keys are on.
  */
-function AgentButtons({ task, openAgent, projects, onError }) {
+function AgentButtons({ task, openAgent, projects, onError, lit }) {
   const [busy, setBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const dirs = projects.filter(p => !p.archived).flatMap(p => (p.dirs || []).map(dir => ({
     dir, label: p.dirs.length > 1 ? `${p.name} · ${basename(dir)}` : p.name,
   })));
-  const here = openAgent && (task.sessions || []).find(s => s.id === openAgent.id);
-  const hasIt = !!here && (here.working || here.queued);
-  const canOpen = !!openAgent && !hasIt;
   const canStart = !!task.project || dirs.length > 0;
+  const chooserRef = useRef(null);
+  useEffect(() => {
+    if (!choosing || !chooserRef.current) return;
+    chooserRef.current.focus();
+    // Open, the arrow keys only move through it; closed, on Linux they would pick, and start.
+    try { chooserRef.current.showPicker(); } catch {}
+  }, [choosing]);
 
   const send = async (url, body) => {
     setBusy(true);
@@ -148,23 +169,26 @@ function AgentButtons({ task, openAgent, projects, onError }) {
       setBusy(false);
     }
   };
-  const start = (cwd) => send(`/api/tasks/${task.id}/start`, { cwd, windowId: window.deepsteve?.getWindowId?.() || null });
+  // In the background: the user stays in the list, and the task's badge is the way to the agent.
+  const start = (cwd) => send(`/api/tasks/${task.id}/start`, { cwd, background: true, windowId: window.deepsteve?.getWindowId?.() || null });
 
   return (
     <>
-      <div className="split" style={splitColors}>
+      <div className="split">
         <button
           type="button"
-          disabled={!canOpen || busy}
+          data-act="start"
+          className={lit === 'start' ? 'lit' : undefined}
+          disabled={!openAgent || busy}
           onClick={() => send(`/api/tasks/${task.id}/work`, { sessionId: openAgent.id })}
-          title={!openAgent ? 'The selected tab is not an agent'
-            : hasIt ? 'The selected session already has this task'
-              : 'in the current selected session'}
+          title={openAgent ? 'in the current selected session' : 'The selected tab is not an agent'}
         >
           Start
         </button>
         <button
           type="button"
+          data-act="new"
+          className={lit === 'new' ? 'lit' : undefined}
           disabled={!canStart || busy}
           onClick={() => (task.project ? start(task.project.dir) : setChoosing(v => !v))}
           title={!canStart ? 'Add a project first, for the agent to work in'
@@ -176,6 +200,7 @@ function AgentButtons({ task, openAgent, projects, onError }) {
       </div>
       {choosing && !task.project && (
         <select
+          ref={chooserRef}
           value=""
           disabled={busy}
           onChange={(e) => { if (e.target.value) start(e.target.value); }}
@@ -187,6 +212,28 @@ function AgentButtons({ task, openAgent, projects, onError }) {
         </select>
       )}
     </>
+  );
+}
+
+/** Which agent has the task: a click goes to its tab, and in that tab there is nowhere to go. */
+function AgentBadge({ session, here, lit, onOpen }) {
+  const text = session.state !== 'live' ? 'Agent not running'
+    : !session.working ? 'Agent starts this next'
+      : here ? 'Agent in this tab' : 'Agent working';
+  if (here) return <span className="agent-badge">{text}</span>;
+  const act = `go:${session.id}`;
+  return (
+    <button
+      type="button"
+      data-act={act}
+      className={`agent-badge${lit === act ? ' lit' : ''}`}
+      onClick={() => onOpen(session)}
+      title={session.state !== 'live' ? `Show this session's history: ${session.label}`
+        : session.working ? `Go to this agent's tab: ${session.label}`
+          : `The agent starts this when it finishes what it's doing now. Go to its tab: ${session.label}`}
+    >
+      {text} &rarr;
+    </button>
   );
 }
 
@@ -592,30 +639,43 @@ const PAPER_STYLE = {
   backgroundAttachment: 'local',
 };
 
-/** On the pad, round `rowRef`'s height up to whole lines of the ruling, as `colRef` grows. */
-function useRuledRow(rowRef, colRef) {
-  useEffect(() => {
+/**
+ * On the pad, round `rowRef`'s height up to whole lines of the ruling, as `colRef` grows. Selecting
+ * a row resizes it, and the list measures it right after (TasksPanel), so that fits before paint.
+ */
+function useRuledRow(rowRef, colRef, selected) {
+  const fit = () => {
     const row = rowRef.current;
     const col = colRef.current;
-    if (!PAD || !row || !col || typeof ResizeObserver === 'undefined') return;
-    const fit = () => { row.style.minHeight = `${Math.max(1, Math.ceil(col.offsetHeight / RULE)) * RULE}px`; };
+    if (PAD && row && col) row.style.minHeight = `${Math.max(1, Math.ceil(col.offsetHeight / RULE)) * RULE}px`;
+  };
+  useLayoutEffect(fit, [selected]);
+  useEffect(() => {
+    if (!PAD || !colRef.current || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(fit);
-    ro.observe(col);
-    fit();
+    ro.observe(colRef.current);
     return () => ro.disconnect();
   }, []);
 }
 
-function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, onDelete, onDescriptionUpdate, onOpenSession }) {
+/**
+ * One task. Its buttons show only while it is `selected`; `lit` is the one the arrow keys are on.
+ * A task an agent has is greyed out under that agent's badge. `pinned` is the open tab's own task,
+ * drawn above the list: not greyed, and not selectable.
+ */
+const TaskItem = React.memo(function TaskItem({ task, compact, now, openTabId, openAgent, projects, selected, lit, pinned, onSelect, onError, onToggle, onDelete, onDescriptionUpdate, onOpenSession }) {
   const isDone = task.status === 'done';
   const rowRef = useRef(null);
   const colRef = useRef(null);
-  useRuledRow(rowRef, colRef);
+  useRuledRow(rowRef, colRef, selected);
   const [showAllSessions, setShowAllSessions] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const sessions = task.sessions || [];
-  const onIt = (s) => !isDone && (s.working || s.queued);
-  const otherSessions = sessions.filter(s => !onIt(s));
+  const agents = agentsOn(task);
+  // Under the "This tab's task" heading, a badge saying the same is noise.
+  const badges = pinned ? agents.filter(s => s.id !== openTabId || !s.working) : agents;
+  const grey = agents.length > 0 && !pinned ? { opacity: 0.4 } : {};
+  const otherSessions = sessions.filter(s => !agents.includes(s));
   const shownSessions = showAllSessions ? otherSessions : otherSessions.slice(0, SESSIONS_SHOWN);
 
   const handleCheckToggle = useCallback((lineIndex) => {
@@ -629,7 +689,15 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
   }, [task.id, task.description, onDescriptionUpdate]);
 
   return (
-    <div ref={rowRef} style={{
+    <div
+      ref={rowRef}
+      data-task={task.id}
+      className={`task-row${selected ? ' selected' : ''}`}
+      aria-current={selected || undefined}
+      onClick={onSelect && ((e) => {
+        if (!e.target.closest('button, input, select, a') && window.getSelection().isCollapsed) onSelect(task.id);
+      })}
+      style={{
       padding: compact ? '5px 12px' : '10px 12px',
       borderBottom: `1px solid ${C.divider}`,
       opacity: isDone ? 0.5 : 1,
@@ -642,9 +710,17 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
         type="checkbox"
         checked={isDone}
         onChange={() => onToggle(task.id, isDone ? 'pending' : 'done')}
-        style={{ marginTop: 3, accentColor: C.check, cursor: 'pointer', flexShrink: 0, ...(PAD ? { margin: `${RULE_AT - 14}px 0 0`, width: 13, height: 13 } : {}) }}
+        style={{ marginTop: 3, accentColor: C.check, cursor: 'pointer', flexShrink: 0, ...grey, ...(PAD ? { margin: `${RULE_AT - 14}px 0 0`, width: 13, height: 13 } : {}) }}
       />
       <div ref={colRef} style={{ flex: 1, minWidth: 0 }}>
+        {badges.length > 0 && (
+          <div style={{ display: 'flex', gap: 4, marginBottom: 4, flexWrap: 'wrap', alignItems: 'center', ...(PAD ? { marginBottom: 0, minHeight: RULE } : {}) }}>
+            {badges.map(s => (
+              <AgentBadge key={s.id} session={s} here={s.id === openTabId} lit={lit} onOpen={(session) => onOpenSession(task, session)} />
+            ))}
+          </div>
+        )}
+        <div style={grey}>
         <div style={{
           fontSize: 13,
           color: isDone ? C.muted : C.text,
@@ -654,14 +730,10 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
         }}>
           {task.title}
         </div>
-        {/* Directly under the title in both views: under the description they would be off the
-            screen on a long task. An agent on the task shows here too, as the result of a click. */}
-        {!isDone && (
+        {/* Directly under the title: under a long description they would be off the screen. */}
+        {selected && !isDone && agents.length === 0 && (
           <div style={{ display: 'flex', gap: 6, margin: '6px 0 4px', flexWrap: 'wrap', alignItems: 'center', ...(PAD ? { margin: 0, minHeight: RULE } : {}) }}>
-            <AgentButtons task={task} openAgent={openAgent} projects={projects} onError={onError} />
-            {sessions.filter(onIt).map(s => (
-              <SessionBadge key={s.id} session={s} now={now} onOpen={(session) => onOpenSession(task, session)} />
-            ))}
+            <AgentButtons task={task} openAgent={openAgent} projects={projects} onError={onError} lit={lit} />
           </div>
         )}
         {!compact && renderDescription(task.description, handleCheckToggle)}
@@ -691,7 +763,7 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
                 {task.session_tag}
               </span>
             )}
-            {task.status === 'in-progress' && (
+            {task.status === 'in-progress' && agents.length === 0 && (
               <span style={{
                 fontSize: 10,
                 padding: '1px 6px',
@@ -726,6 +798,7 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
           </div>
         )}
         {!compact && pickerOpen && <SessionPicker task={task} now={now} />}
+        </div>
       </div>
       <button
         onClick={() => onDelete(task.id)}
@@ -748,11 +821,11 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
       </button>
     </div>
   );
-}
+});
 
 function TasksPanel() {
   const [tasks, setTasks] = useState([]);
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState('open');
   const [tagFilter, setTagFilter] = useState('all');
   const [compactView, setCompactView] = useState(false);
   // "This project": only the tasks of the project selected in the rail. null there means All,
@@ -765,6 +838,11 @@ function TasksPanel() {
   const [now, setNow] = useState(Date.now());
   const [history, setHistory] = useState(null);   // { taskId, session } while a history is up
   const [notice, setNotice] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);   // the task a click or the arrow keys are on
+  const [lit, setLit] = useState(null);                 // the button on it that Enter presses
+  const listRef = useRef(null);
+  const clickedAt = useRef(null);
+  const nav = useRef({ ids: [], at: 0 });
 
   useEffect(() => {
     let unsubTasks = null;
@@ -777,7 +855,7 @@ function TasksPanel() {
     let sessionsTimer = null;
 
     // Each task's session states are read by the server as the list goes out, and a session
-    // closing does not re-send the list. So re-read it on a tick, and shortly after this window's
+    // reopening does not re-send the list. So re-read it on a tick, and shortly after this window's
     // tabs change — shortly after, because the close reaches the server after the tab is gone.
     const refresh = () => {
       fetch('/api/tasks').then(r => r.json()).then(data => setTasks(data.tasks || [])).catch(() => {});
@@ -814,14 +892,14 @@ function TasksPanel() {
       const settings = window.deepsteve.getSettings();
       if (settings.compactView != null) setCompactView(settings.compactView);
       if (settings.projectOnly != null) setProjectOnly(settings.projectOnly);
-      if (settings.statusFilter != null) setFilter(settings.statusFilter);
+      if (settings.statusFilter != null) setFilter(OLD_FILTERS[settings.statusFilter] || settings.statusFilter);
       if (settings.tagFilter != null) setTagFilter(settings.tagFilter);
 
       // React to settings changes (e.g. toggled from settings panel)
       unsubSettings = window.deepsteve.onSettingsChanged((settings) => {
         if (settings.compactView != null) setCompactView(settings.compactView);
         if (settings.projectOnly != null) setProjectOnly(settings.projectOnly);
-        if (settings.statusFilter != null) setFilter(settings.statusFilter);
+        if (settings.statusFilter != null) setFilter(OLD_FILTERS[settings.statusFilter] || settings.statusFilter);
         if (settings.tagFilter != null) setTagFilter(settings.tagFilter);
       });
     }
@@ -942,6 +1020,8 @@ function TasksPanel() {
   }, []);
 
   const openAgent = tabs.find(s => s.id === openTabId && s.kind === 'agent') || null;
+  const has = (id, flag) => (t) => agentsOn(t).some(s => s.id === id && s[flag]);
+  const pinnedTask = (openTabId && (tasks.find(has(openTabId, 'working')) || tasks.find(has(openTabId, 'queued')))) || null;
 
   // Get unique session tags for filter dropdown
   const tags = [...new Set(tasks.map(t => t.session_tag).filter(Boolean))];
@@ -953,17 +1033,104 @@ function TasksPanel() {
   const projectName = activeProject ? activeProject.name : 'this project';
   const inScope = scoped ? tasks.filter(t => t.project && t.project.id === activeProjectId) : tasks;
 
-  // Apply filters
-  let filtered = inScope;
-  if (filter !== 'all') filtered = filtered.filter(t => t.status === filter);
+  // In the server's order, whatever a task's status: one that an agent takes stays where it is.
+  let filtered = inScope.filter(t => matchesFilter(t, filter));
   if (tagFilter !== 'all') filtered = filtered.filter(t => t.session_tag === tagFilter);
 
-  // Sort: pending first, then in-progress, then done
-  const statusOrder = { 'pending': 0, 'in-progress': 1, 'done': 2 };
-  filtered = [...filtered].sort((a, b) => (statusOrder[a.status] || 0) - (statusOrder[b.status] || 0));
+  // The arrow keys go by what is on screen. A selected task can leave the list (New Chat under
+  // "no agent"), and then they carry on from the place it had.
+  const ids = filtered.map(t => t.id);
+  const found = ids.indexOf(selectedId);
+  nav.current = { ids, found, at: found >= 0 ? found : nav.current.at, selectedId, lit, off: !!history };
+
+  const select = useCallback((id) => {
+    if (id === nav.current.selectedId) return;
+    setSelectedId(id);
+    setLit(null);
+  }, []);
+  const rowOf = (id) => listRef.current && listRef.current.querySelector(`[data-task="${id}"]`);
+  const selectClicked = useCallback((id) => {
+    clickedAt.current = { id, top: rowOf(id).getBoundingClientRect().top };
+    select(id);
+    listRef.current.focus({ preventScroll: true });
+  }, []);
+
+  // The buttons leave one row and join another, which moves the rows between. Hold a clicked row
+  // where it was clicked, then scroll only as far as it takes to see what was selected.
+  useLayoutEffect(() => {
+    const clicked = clickedAt.current;
+    clickedAt.current = null;
+    const row = selectedId !== null && rowOf(selectedId);
+    if (!row) return;
+    const list = listRef.current;
+    const held = clicked && clicked.id === selectedId;
+    if (held) list.scrollTop += row.getBoundingClientRect().top - clicked.top;
+    const box = list.getBoundingClientRect();
+    const r = ((held && row.querySelector('.split')) || row).getBoundingClientRect();
+    if (r.top < box.top || r.height > box.height) list.scrollTop += r.top - box.top;
+    else if (r.bottom > box.bottom) list.scrollTop += r.bottom - box.bottom;
+  }, [selectedId]);
+
+  // Up and down move between tasks. Left and right move between the buttons of the selected one,
+  // none of which starts out lit, and Enter presses the lit one.
+  useEffect(() => {
+    const onKey = (e) => {
+      const { ids, found, at, selectedId, lit, off } = nav.current;
+      if (off || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (e.target.closest && e.target.closest('input:not([type="checkbox"]), select, textarea')) return;
+      const row = found >= 0 ? rowOf(selectedId) : null;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!ids.length) return;
+        const next = selectedId === null ? 0
+          : e.key === 'ArrowUp' ? at - 1
+            : found >= 0 ? at + 1 : at;
+        select(ids[Math.max(0, Math.min(ids.length - 1, next))]);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const acts = row ? [...row.querySelectorAll('[data-act]:enabled')].map(b => b.dataset.act) : [];
+        if (!acts.length) return;
+        const step = e.key === 'ArrowLeft' ? -1 : 1;
+        const i = acts.indexOf(lit);
+        setLit(acts[i < 0 ? (step < 0 ? 0 : acts.length - 1) : Math.max(0, Math.min(acts.length - 1, i + step))]);
+      } else if (e.key === 'Enter') {
+        // A button the mouse left focused takes its own Enter.
+        if (!lit || !row || (e.target.closest && e.target.closest('button, a'))) return;
+        const button = [...row.querySelectorAll('[data-act]')].find(b => b.dataset.act === lit);
+        setLit(null);
+        if (button) button.click();
+      } else if (e.key === 'Escape') {
+        if (lit) setLit(null);
+        else if (selectedId !== null) setSelectedId(null);
+        else return;
+      } else {
+        return;
+      }
+      e.preventDefault();
+      if (e.key.startsWith('Arrow')) listRef.current.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const row = (task, extra) => (
+    <TaskItem
+      key={task.id}
+      task={task}
+      compact={compactView}
+      now={now}
+      openTabId={openTabId}
+      openAgent={openAgent}
+      projects={projects}
+      onError={setNotice}
+      onToggle={toggleStatus}
+      onDelete={deleteTask}
+      onDescriptionUpdate={updateDescription}
+      onOpenSession={openSession}
+      {...extra}
+    />
+  );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', ...cssColors }}>
       {/* Header */}
       <div style={{
         padding: '12px 12px 8px',
@@ -1027,7 +1194,7 @@ function TasksPanel() {
 
         {/* Status filter */}
         <div style={{ display: 'flex', gap: 2, marginBottom: tags.length > 0 ? 6 : 0 }}>
-          {STATUS_OPTIONS.map(s => (
+          {FILTERS.map(([s, label]) => (
             <button
               key={s}
               onClick={() => handleFilterChange(s)}
@@ -1041,7 +1208,7 @@ function TasksPanel() {
                 color: filter === s ? H.onAccent : H.muted,
               }}
             >
-              {s}
+              {label}
             </button>
           ))}
         </div>
@@ -1074,8 +1241,18 @@ function TasksPanel() {
         </div>
       )}
 
+      {/* Outside the list's own scroller, so it comes and goes with the tab and the list stays put. */}
+      {pinnedTask && (
+        <div style={{ flexShrink: 0, maxHeight: '40vh', overflowY: 'auto', borderBottom: `2px solid ${C.border}`, ...(PAD ? PAPER_STYLE : {}) }}>
+          <div style={{ padding: '6px 12px 0', fontSize: 11, color: C.muted, ...(PAD ? { padding: `0 12px 0 ${MARGIN + 14}px`, lineHeight: `${RULE}px` } : {}) }}>
+            This tab's task
+          </div>
+          {row(pinnedTask, { pinned: true })}
+        </div>
+      )}
+
       {/* Task list */}
-      <div style={{ flex: 1, overflowY: 'auto', ...(PAD ? PAPER_STYLE : {}) }}>
+      <div ref={listRef} className="task-list" tabIndex={0} aria-label="Tasks" style={{ flex: 1, overflowY: 'auto', ...(PAD ? PAPER_STYLE : {}) }}>
         {filtered.length === 0 ? (
           <div style={{
             padding: 24,
@@ -1090,21 +1267,11 @@ function TasksPanel() {
                 : 'No tasks match the current filter.'}
           </div>
         ) : (
-          filtered.map(task => (
-            <TaskItem
-              key={task.id}
-              task={task}
-              compact={compactView}
-              now={now}
-              openAgent={openAgent}
-              projects={projects}
-              onError={setNotice}
-              onToggle={toggleStatus}
-              onDelete={deleteTask}
-              onDescriptionUpdate={updateDescription}
-              onOpenSession={openSession}
-            />
-          ))
+          filtered.map(task => row(task, {
+            onSelect: selectClicked,
+            selected: task.id === selectedId,
+            lit: task.id === selectedId ? lit : null,
+          }))
         )}
       </div>
 
