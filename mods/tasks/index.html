@@ -18,20 +18,22 @@
     .task-list .task-row { cursor: pointer; }
     .task-list .task-row:hover { background: var(--row-hover); }
     .task-list .task-row.selected { background: var(--split-hover); box-shadow: inset 3px 0 0 var(--split-accent); }
-    /* The open tab's own task: a card lying on top of the list, which its shadow falls on. */
+    /* The open tab's own task, lifted off the list: a lighter surface, a soft shadow, and rows that
+       pass under its bottom edge. No outline or accent, which would read as selected. */
     .this-tab {
       position: relative;
       z-index: 1;
       flex-shrink: 0;
-      margin: 8px 8px 0;
+      margin: 10px 8px -14px;
+      padding-bottom: 4px;
       max-height: 40vh;
       overflow-y: auto;
-      border: 1px solid var(--split-accent);
-      border-radius: 8px;
+      border-radius: 10px;
       background: var(--card-bg);
       box-shadow: var(--card-shadow);
     }
-    .this-tab h2 { padding: 7px 12px 0; font: 600 11px/16px system-ui; color: var(--split-accent); }
+    .this-tab h2 { padding: 8px 12px 0; font: 500 11px/16px system-ui; color: var(--card-muted); }
+    .this-tab + .task-list { padding-top: 28px; } /* clears the card at rest; one line of the pad's ruling */
     /* The agent on a task: a button that goes to its tab, or a plain label in that tab. */
     .agent-badge {
       font: 500 11px/18px system-ui;

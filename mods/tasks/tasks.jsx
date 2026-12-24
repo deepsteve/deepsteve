@@ -14,7 +14,7 @@ const DARK = {
   danger: '#f85149', warn: '#f0883e', warnSoft: 'rgba(240,136,62,0.1)', warnLine: 'rgba(240,136,62,0.2)',
   live: '#3fb950', check: '#238636', onAccent: '#fff',
   field: '#0d1117', chip: 'rgba(255,255,255,0.06)', wash: 'rgba(255,255,255,0.02)', divider: 'rgba(255,255,255,0.06)',
-  card: '#1c2940', cardShadow: '0 6px 16px 2px rgba(0,0,0,0.75)',
+  card: '#2b313b', cardShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), 0 2px 4px rgba(0,0,0,0.5), 0 10px 22px 4px rgba(0,0,0,0.8)',
 };
 const PAPER = {
   bg: '#f7ebab',
@@ -23,7 +23,7 @@ const PAPER = {
   danger: '#b3261e', warn: '#a8560c', warnSoft: 'rgba(168,86,12,0.1)', warnLine: 'rgba(168,86,12,0.3)',
   live: '#2e7d32', check: '#1f4e8c', onAccent: '#fff',
   field: '#fbf4d2', chip: 'rgba(0,0,0,0.05)', wash: 'rgba(0,0,0,0.03)', divider: 'transparent',
-  card: '#fffdf0', cardShadow: '0 5px 12px 1px rgba(70,55,10,0.4)',
+  card: '#fffdf0', cardShadow: '0 1px 3px rgba(70,55,10,0.35), 0 8px 18px 2px rgba(70,55,10,0.35)',
 };
 // The pad's black band, lettered in gold.
 const BAND = {
@@ -115,6 +115,7 @@ const cssColors = {
   '--row-hover': C.wash,
   '--card-bg': C.card,
   '--card-shadow': C.cardShadow,
+  '--card-muted': C.muted,
   '--split-on-accent': C.onAccent,
   '--split-bg': C.chip,
   '--split-edge': C.border,
@@ -1071,8 +1072,10 @@ function TasksPanel() {
     const held = clicked && clicked.id === selectedId;
     if (held) list.scrollTop += row.getBoundingClientRect().top - clicked.top;
     const box = list.getBoundingClientRect();
+    const card = document.querySelector('.this-tab');   // it covers the top of the list
+    const top = card ? card.getBoundingClientRect().bottom : box.top;
     const r = ((held && row.querySelector('.split')) || row).getBoundingClientRect();
-    if (r.top < box.top || r.height > box.height) list.scrollTop += r.top - box.top;
+    if (r.top < top || r.height > box.bottom - top) list.scrollTop += r.top - top;
     else if (r.bottom > box.bottom) list.scrollTop += r.bottom - box.bottom;
   }, [selectedId]);
 
