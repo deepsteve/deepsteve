@@ -168,8 +168,8 @@ function AgentButtons({ task, openAgent, projects, onError }) {
           disabled={!canStart || busy}
           onClick={() => (task.project ? start(task.project.dir) : setChoosing(v => !v))}
           title={!canStart ? 'Add a project first, for the agent to work in'
-            : task.project ? `in ${task.project.name}`
-              : 'in a project you choose'}
+            : task.project ? `Starts a new chat in this task's project: ${task.project.name}`
+              : 'Starts a new chat in a project you choose'}
         >
           New Chat
         </button>
@@ -657,7 +657,7 @@ function TaskItem({ task, compact, now, openAgent, projects, onError, onToggle, 
         {/* Directly under the title in both views: under the description they would be off the
             screen on a long task. An agent on the task shows here too, as the result of a click. */}
         {!isDone && (
-          <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap', alignItems: 'center', ...(PAD ? { marginTop: 0, minHeight: RULE } : {}) }}>
+          <div style={{ display: 'flex', gap: 6, margin: '6px 0 4px', flexWrap: 'wrap', alignItems: 'center', ...(PAD ? { margin: 0, minHeight: RULE } : {}) }}>
             <AgentButtons task={task} openAgent={openAgent} projects={projects} onError={onError} />
             {sessions.filter(onIt).map(s => (
               <SessionBadge key={s.id} session={s} now={now} onOpen={(session) => onOpenSession(task, session)} />
