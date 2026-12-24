@@ -18,6 +18,20 @@
     .task-list .task-row { cursor: pointer; }
     .task-list .task-row:hover { background: var(--row-hover); }
     .task-list .task-row.selected { background: var(--split-hover); box-shadow: inset 3px 0 0 var(--split-accent); }
+    /* The open tab's own task: a card lying on top of the list, which its shadow falls on. */
+    .this-tab {
+      position: relative;
+      z-index: 1;
+      flex-shrink: 0;
+      margin: 8px 8px 0;
+      max-height: 40vh;
+      overflow-y: auto;
+      border: 1px solid var(--split-accent);
+      border-radius: 8px;
+      background: var(--card-bg);
+      box-shadow: var(--card-shadow);
+    }
+    .this-tab h2 { padding: 7px 12px 0; font: 600 11px/16px system-ui; color: var(--split-accent); }
     /* The agent on a task: a button that goes to its tab, or a plain label in that tab. */
     .agent-badge {
       font: 500 11px/18px system-ui;

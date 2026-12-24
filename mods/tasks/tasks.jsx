@@ -14,6 +14,7 @@ const DARK = {
   danger: '#f85149', warn: '#f0883e', warnSoft: 'rgba(240,136,62,0.1)', warnLine: 'rgba(240,136,62,0.2)',
   live: '#3fb950', check: '#238636', onAccent: '#fff',
   field: '#0d1117', chip: 'rgba(255,255,255,0.06)', wash: 'rgba(255,255,255,0.02)', divider: 'rgba(255,255,255,0.06)',
+  card: '#1c2940', cardShadow: '0 6px 16px 2px rgba(0,0,0,0.75)',
 };
 const PAPER = {
   bg: '#f7ebab',
@@ -22,6 +23,7 @@ const PAPER = {
   danger: '#b3261e', warn: '#a8560c', warnSoft: 'rgba(168,86,12,0.1)', warnLine: 'rgba(168,86,12,0.3)',
   live: '#2e7d32', check: '#1f4e8c', onAccent: '#fff',
   field: '#fbf4d2', chip: 'rgba(0,0,0,0.05)', wash: 'rgba(0,0,0,0.03)', divider: 'transparent',
+  card: '#fffdf0', cardShadow: '0 5px 12px 1px rgba(70,55,10,0.4)',
 };
 // The pad's black band, lettered in gold.
 const BAND = {
@@ -111,6 +113,8 @@ const chipButtonStyle = {
 /** The colors index.html's classes draw with. */
 const cssColors = {
   '--row-hover': C.wash,
+  '--card-bg': C.card,
+  '--card-shadow': C.cardShadow,
   '--split-on-accent': C.onAccent,
   '--split-bg': C.chip,
   '--split-edge': C.border,
@@ -699,7 +703,7 @@ const TaskItem = React.memo(function TaskItem({ task, compact, now, openTabId, o
       })}
       style={{
       padding: compact ? '5px 12px' : '10px 12px',
-      borderBottom: `1px solid ${C.divider}`,
+      borderBottom: pinned ? 'none' : `1px solid ${C.divider}`,
       opacity: isDone ? 0.5 : 1,
       display: 'flex',
       alignItems: 'flex-start',
@@ -723,7 +727,8 @@ const TaskItem = React.memo(function TaskItem({ task, compact, now, openTabId, o
         <div style={grey}>
         <div style={{
           fontSize: 13,
-          color: isDone ? C.muted : C.text,
+          color: isDone ? C.muted : pinned ? C.strong : C.text,
+          fontWeight: pinned ? 600 : 400,
           textDecoration: isDone ? 'line-through' : 'none',
           wordBreak: 'break-word',
           ...(PAD ? { fontFamily: HAND, fontSize: 16, lineHeight: `${RULE}px`, color: isDone ? C.muted : C.accent } : {}),
@@ -1243,10 +1248,8 @@ function TasksPanel() {
 
       {/* Outside the list's own scroller, so it comes and goes with the tab and the list stays put. */}
       {pinnedTask && (
-        <div style={{ flexShrink: 0, maxHeight: '40vh', overflowY: 'auto', borderBottom: `2px solid ${C.border}`, ...(PAD ? PAPER_STYLE : {}) }}>
-          <div style={{ padding: '6px 12px 0', fontSize: 11, color: C.muted, ...(PAD ? { padding: `0 12px 0 ${MARGIN + 14}px`, lineHeight: `${RULE}px` } : {}) }}>
-            This tab's task
-          </div>
+        <div className="this-tab">
+          <h2>This tab's task</h2>
           {row(pinnedTask, { pinned: true })}
         </div>
       )}
