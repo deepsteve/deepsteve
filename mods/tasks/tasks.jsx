@@ -94,6 +94,17 @@ const chipButtonStyle = {
   lineHeight: 'inherit',
 };
 
+/** The colors index.html's .split draws with. */
+const splitColors = {
+  '--split-bg': C.chip,
+  '--split-edge': C.border,
+  '--split-text': C.text,
+  '--split-off': `color-mix(in srgb, ${C.muted} 55%, transparent)`,
+  '--split-accent': C.accent,
+  '--split-hover': C.accentSoft,
+  '--split-press': C.accentLine,
+};
+
 async function postJSON(url, body) {
   const res = await fetch(url, {
     method: 'POST',
@@ -112,8 +123,8 @@ function openTaskSession(taskId, sessionId) {
 }
 
 /**
- * Give an open task to an agent: the one in the tab that is open, or a new one. A new one starts in
- * the task's project. A task with no project asks which, because any default would be a guess.
+ * Give an open task to an agent: Start hands it to the one in the selected tab, New Chat to a new
+ * one. A new one starts in the task's project. A task with no project asks which, because any default would be a guess.
  */
 function AgentButtons({ task, openAgent, projects, onError }) {
   const [busy, setBusy] = useState(false);
@@ -139,38 +150,30 @@ function AgentButtons({ task, openAgent, projects, onError }) {
   };
   const start = (cwd) => send(`/api/tasks/${task.id}/start`, { cwd, windowId: window.deepsteve?.getWindowId?.() || null });
 
-  const style = (on) => ({
-    ...chipButtonStyle,
-    whiteSpace: 'nowrap',
-    color: C.accent,
-    border: `1px solid ${C.accentEdge}`,
-    ...(on && !busy ? {} : { opacity: 0.45, cursor: 'default' }),
-  });
-
   return (
     <>
-      <button
-        type="button"
-        disabled={!canOpen || busy}
-        onClick={() => send(`/api/tasks/${task.id}/work`, { sessionId: openAgent.id })}
-        title={!openAgent ? 'The open tab is not an agent'
-          : hasIt ? `"${openAgent.name}" already has this task`
-            : `Have "${openAgent.name}" work on this task`}
-        style={style(canOpen)}
-      >
-        &#9654; Open agent
-      </button>
-      <button
-        type="button"
-        disabled={!canStart || busy}
-        onClick={() => (task.project ? start(task.project.dir) : setChoosing(v => !v))}
-        title={!canStart ? 'Add a project first, for the agent to work in'
-          : task.project ? `Start a new agent in ${task.project.name} to work on this task`
-            : 'Start a new agent to work on this task'}
-        style={style(canStart)}
-      >
-        &#9654; New agent
-      </button>
+      <div className="split" style={splitColors}>
+        <button
+          type="button"
+          disabled={!canOpen || busy}
+          onClick={() => send(`/api/tasks/${task.id}/work`, { sessionId: openAgent.id })}
+          title={!openAgent ? 'The selected tab is not an agent'
+            : hasIt ? 'The selected session already has this task'
+              : 'in the current selected session'}
+        >
+          Start
+        </button>
+        <button
+          type="button"
+          disabled={!canStart || busy}
+          onClick={() => (task.project ? start(task.project.dir) : setChoosing(v => !v))}
+          title={!canStart ? 'Add a project first, for the agent to work in'
+            : task.project ? `in ${task.project.name}`
+              : 'in a project you choose'}
+        >
+          New Chat
+        </button>
+      </div>
       {choosing && !task.project && (
         <select
           value=""

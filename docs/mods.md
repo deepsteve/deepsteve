@@ -791,18 +791,19 @@ takes every session off the task.
 
 - **An agent, by itself**, with `work_on_task`. `list_tasks` ends with how to take one. An agent
   that sets `in-progress` through `update_task` takes the task too, unless another session has it.
-- **Open agent**, on each open task in the panel and on the pad: `POST /api/tasks/:id/work` with
+- **Start**, on each open task in the panel and on the pad: `POST /api/tasks/:id/work` with
   the tab in front. The task is typed into that agent with `deliverPromptWhenReady`'s
   `midTurn` + `afterTurn`, so it waits for the turn to end and a half-typed draft is stashed and
   put back. Until it is typed the session is attached and marked `queued` (in memory, on the shell
   entry), and finishing, deleting or detaching the task cancels it. The route is `personOnly`,
   because it types into any tab, and it refuses a plain terminal, where the text would run as
   commands. The bridge's `getSessions()` rows carry `kind`, which is how the panel knows.
-- **New agent**: `POST /api/tasks/:id/start`, which spawns the default agent in the task's project
+- **New Chat**: `POST /api/tasks/:id/start`, which spawns the default agent in the task's project
   with the task as its prompt. A task with no project asks which one rather than guess.
 
-The two buttons, and the badge of any agent working on the task or queued for it, sit directly under
-the title in the full and the compact view: below a long description they are off the screen.
+They are the two halves of one button (`.split` in `mods/tasks/index.html`). It, and the badge of any
+agent working on the task or queued for it, sit directly under the title in the full and the compact
+view: below a long description they are off the screen.
 
 Both prompts end by asking for `complete_task`. Tests: `test/unit/tasks-sessions.test.js`,
 `tasks-app.test.js`, and the `afterTurn` cases in `prompt-delivery.test.js`.
@@ -827,7 +828,7 @@ next to its id, which `state.json` carries through a restart, a close and a rest
 
 - **Writers.** `work_on_task({ id })` from the session itself (it names only its caller; `id: null`
   takes it off, and a second call moves it — one task at a time), `update_task` to in-progress,
-  and the user's Open agent and New agent. Each also attaches the session to the task, which is
+  and the user's Start and New Chat. Each also attaches the session to the task, which is
   what puts it in progress. `complete_task` leaves the reference alone, so a finished session
   still says what it finished.
 - **Only the id is the reference.** `sessionTask(entry)` reads the task's title, status and
@@ -898,7 +899,7 @@ a view freely: a broken view cannot lose a task or strand a session.
 - **The terminal pane** polls `GET /api/tasks/:id/sessions/:sessionId/screen` (plain text, via
   `linesSync`). Opening goes through #719's open route. A live tab in this window is an
   [excursion](#excursions--for-apps-only), so ⌘↑/⌘↓ walk the view's order (`taskApp.setOrder`).
-- **New agent** is `POST /api/tasks/:id/start`, the panel's own button. It spawns the default agent
+- **New Chat** is `POST /api/tasks/:id/start`, the panel's own button. It spawns the default agent
   server-side, because the bridge's `createSession` cannot return the id the task needs, gives it
   the task as its prompt, and attaches it. It refuses any cwd that is not a registered project's
   directory.

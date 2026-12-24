@@ -12,6 +12,28 @@
       overflow: auto;
     }
     #tasks-root { min-height: 100vh; }
+    /* One button in two halves. tasks.jsx sets the --split-* colors, which differ on the pad. */
+    .split {
+      display: inline-flex;
+      border: 1px solid var(--split-edge);
+      border-radius: 6px;
+      background: var(--split-bg);
+    }
+    .split button {
+      font: 500 11px/16px system-ui;
+      padding: 2px 10px;
+      border: 0;
+      background: none;
+      color: var(--split-text);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .split button:first-child { border-radius: 5px 0 0 5px; }
+    .split button:last-child { border-radius: 0 5px 5px 0; border-left: 1px solid var(--split-edge); }
+    .split button:hover:enabled { background: var(--split-hover); color: var(--split-accent); }
+    .split button:active:enabled { background: var(--split-press); }
+    .split button:focus-visible { outline: 2px solid var(--split-accent); outline-offset: 1px; }
+    .split button:disabled { color: var(--split-off); cursor: default; }
     /* Opened from a Desktop's app bar: a legal pad (tasks.jsx draws the ruling and the band). */
     body.pad { background: #f7ebab; color: #262521; color-scheme: light; }
   </style>

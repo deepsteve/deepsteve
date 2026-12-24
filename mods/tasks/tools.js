@@ -632,7 +632,7 @@ function registerRoutes(app, context) {
     res.json({ lines, state });
   });
 
-  // Give a task to an agent that is already open: the user's "Open agent" button. It is typed into
+  // Give a task to an agent that is already open: the user's "Start" button. It is typed into
   // that agent's composer once its turn ends, and the task is the one it is working on from that
   // moment; until then the session is attached and marked queued. It types into any tab, so it is
   // for a person only: an agent doing that needs meta_type's consent.

@@ -420,7 +420,7 @@ test('work_on_task says who else is on the task', async () => {
   assert.match(await h.workOn(id, 'S-two'), /Also working on it: Fix login \(S-live\)\./);
 });
 
-// ── "Open agent": handing a task to a session that is already open ───────────
+// ── "Start": handing a task to a session that is already open ────────────────
 
 test('an open agent is queued for the task, and working on it once the prompt is typed', async () => {
   const h = harness();
