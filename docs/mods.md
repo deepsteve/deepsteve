@@ -807,9 +807,10 @@ takes every session off the task.
 task's sessions is `working` or `queued`):
 
 - Start and New Chat are the two halves of one button (`.split` in `index.html`), drawn only on the
-  selected task, directly under its title. A click selects, and so do up and down. Left and right
-  move between the halves, neither of which starts out lit, and Enter presses the lit one. The keys
-  need the panel to have the focus, which a click in it gives.
+  selected task, directly under its title. A click selects, and so do up and down. A second click, a
+  click on empty space or Escape unselects. Left and right move between the halves, neither of which
+  starts out lit, and Enter presses the lit one. The keys need the panel to have the focus, which a
+  click in it gives.
 - A task an agent has is greyed out in place, under a badge that goes to that agent's tab. It has no
   Start or New Chat. The list is in the server's order whatever a task's status, so an agent taking
   one never moves it.

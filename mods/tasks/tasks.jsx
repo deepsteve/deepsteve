@@ -1055,9 +1055,11 @@ function TasksPanel() {
     setLit(null);
   }, []);
   const rowOf = (id) => listRef.current && listRef.current.querySelector(`[data-task="${id}"]`);
+  // A click on the selected task unselects it.
   const selectClicked = useCallback((id) => {
-    clickedAt.current = { id, top: rowOf(id).getBoundingClientRect().top };
-    select(id);
+    const again = id === nav.current.selectedId;
+    clickedAt.current = again ? null : { id, top: rowOf(id).getBoundingClientRect().top };
+    select(again ? null : id);
     listRef.current.focus({ preventScroll: true });
   }, []);
 
@@ -1089,7 +1091,7 @@ function TasksPanel() {
       const row = found >= 0 ? rowOf(selectedId) : null;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (!ids.length) return;
-        const next = selectedId === null ? 0
+        const next = selectedId === null ? at
           : e.key === 'ArrowUp' ? at - 1
             : found >= 0 ? at + 1 : at;
         select(ids[Math.max(0, Math.min(ids.length - 1, next))]);
@@ -1258,7 +1260,7 @@ function TasksPanel() {
       )}
 
       {/* Task list */}
-      <div ref={listRef} className="task-list" tabIndex={0} aria-label="Tasks" style={{ flex: 1, overflowY: 'auto', ...(PAD ? PAPER_STYLE : {}) }}>
+      <div ref={listRef} className="task-list" tabIndex={0} aria-label="Tasks" onClick={(e) => { if (e.target === e.currentTarget) select(null); }} style={{ flex: 1, overflowY: 'auto', ...(PAD ? PAPER_STYLE : {}) }}>
         {filtered.length === 0 ? (
           <div style={{
             padding: 24,
