@@ -419,6 +419,10 @@ test('a tab working on a task shows it as a chip ahead of its one-liner', async 
   assert.strictEqual(label('a1').querySelector('.overview-label-text').textContent, 'Release notes for 1.8');
   assert.strictEqual(chip('a2'), null, 'a tab that said nothing has no chip');
 
+  state.tasks.a1 = { id: 12, title: 'Ship 1.8', status: 'in-progress', more: 2 };
+  mod.refreshLabels();
+  assert.strictEqual(chip('a1').textContent, '#12 Ship 1.8 +2', 'and two more');
+
   state.tasks.a1 = { id: 12, title: 'Ship 1.8', status: 'done' };
   mod.refreshLabels();
   assert.strictEqual(chip('a1').textContent, '✓ #12 Ship 1.8', 'done reads as done');

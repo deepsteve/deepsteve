@@ -107,7 +107,7 @@ export function createOneLiners({ onChange = () => {}, freshMs = FRESH_MS } = {}
     want,
     onCustomLabel,
     onSessionTasks,
-    /** The task the tab is working on — `{ id, title, status }` — or null. */
+    /** The task the tab is working on — `{ id, title, status, more }` — or null. */
     task: (id) => (facts.get(id) && facts.get(id).task) || null,
     get: (id) => facts.get(id),
     has: (id) => facts.has(id),

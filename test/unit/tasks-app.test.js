@@ -161,7 +161,7 @@ test('start spawns the default agent in a project directory and attaches the new
   assert.deepStrictEqual(h.storedTask(id).sessions, [{ id: r.body.id, name: 'start me' }]);
   // Started for the task, so the session is working on it: its own record says so, and the task
   // is under way.
-  assert.deepStrictEqual(h.shells.get(r.body.id).task, { id, title: 'start me' });
+  assert.deepStrictEqual(h.shells.get(r.body.id).tasks, [{ id, title: 'start me' }]);
   assert.strictEqual(h.wireTask(id).status, 'in-progress');
 });
 

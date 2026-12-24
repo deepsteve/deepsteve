@@ -116,7 +116,8 @@ function tileLabel(id) {
 
 /**
  * Fill a tile's bar: the task the tab is working on, when it said (callbacks.getTileTask —
- * `{ id, title, status }`), as a chip ahead of its one-liner. A chip is dropped for a deleted task.
+ * `{ id, title, status, more }`), as a chip ahead of its one-liner. `more` is how many other tasks
+ * it has. A chip is dropped for a deleted task.
  */
 function paintLabel(label, id) {
   const text = tileLabel(id);
@@ -125,7 +126,7 @@ function paintLabel(label, id) {
   if (task && task.status !== 'deleted') {
     const chip = document.createElement('span');
     chip.className = `overview-task overview-task-${task.status === 'done' ? 'done' : task.status === 'pending' ? 'pending' : 'active'}`;
-    chip.textContent = `${task.status === 'done' ? '✓ ' : ''}#${task.id} ${task.title || ''}`.trim();
+    chip.textContent = `${task.status === 'done' ? '✓ ' : ''}#${task.id} ${task.title || ''}`.trim() + (task.more ? ` +${task.more}` : '');
     label.appendChild(chip);
   }
   const span = document.createElement('span');

@@ -220,10 +220,13 @@ function AgentButtons({ task, openAgent, projects, onError, lit }) {
   );
 }
 
-/** Which agent has the task: a click goes to its tab, and in that tab there is nowhere to go. */
+/**
+ * Which agent has the task: a click goes to its tab, and in that tab there is nowhere to go. An
+ * agent can have several, and the ones it has not started wait in `order`.
+ */
 function AgentBadge({ session, here, lit, onOpen }) {
   const text = session.state !== 'live' ? 'Agent not running'
-    : !session.working ? 'Agent starts this next'
+    : !session.working ? (session.order > 0 ? 'Waiting for agent' : 'Agent starts this next')
       : here ? 'Agent in this tab' : 'Agent working';
   if (here) return <span className="agent-badge">{text}</span>;
   const act = `go:${session.id}`;
@@ -235,7 +238,8 @@ function AgentBadge({ session, here, lit, onOpen }) {
       onClick={() => onOpen(session)}
       title={session.state !== 'live' ? `Show this session's history: ${session.label}`
         : session.working ? `Go to this agent's tab: ${session.label}`
-          : `The agent starts this when it finishes what it's doing now. Go to its tab: ${session.label}`}
+          : session.order > 0 ? `The agent has other tasks to start before this one. Go to its tab: ${session.label}`
+            : `The agent starts this when it finishes what it's doing now. Go to its tab: ${session.label}`}
     >
       {text} &rarr;
     </button>
@@ -665,8 +669,8 @@ function useRuledRow(rowRef, colRef, selected) {
 
 /**
  * One task. Its buttons show only while it is `selected`; `lit` is the one the arrow keys are on.
- * A task an agent has is greyed out under that agent's badge. `pinned` is the open tab's own task,
- * drawn above the list: not greyed, and not selectable.
+ * A task an agent has is greyed out under that agent's badge, and can only be freed. `pinned` is one
+ * of the open tab's own tasks, drawn above the list: not greyed, and not selectable.
  */
 const TaskItem = React.memo(function TaskItem({ task, compact, now, openTabId, openAgent, projects, selected, lit, pinned, onSelect, onError, onToggle, onDelete, onDescriptionUpdate, onOpenSession }) {
   const isDone = task.status === 'done';
@@ -677,6 +681,7 @@ const TaskItem = React.memo(function TaskItem({ task, compact, now, openTabId, o
   const [pickerOpen, setPickerOpen] = useState(false);
   const sessions = task.sessions || [];
   const agents = agentsOn(task);
+  const started = pinned && agents.some(s => s.id === openTabId && s.working);
   // Under the "This tab's task" heading, a badge saying the same is noise.
   const badges = pinned ? agents.filter(s => s.id !== openTabId || !s.working) : agents;
   const grey = agents.length > 0 && !pinned ? { opacity: 0.4 } : {};
@@ -725,11 +730,11 @@ const TaskItem = React.memo(function TaskItem({ task, compact, now, openTabId, o
             ))}
           </div>
         )}
-        <div style={grey}>
         <div style={{
+          ...grey,
           fontSize: 13,
-          color: isDone ? C.muted : pinned ? C.strong : C.text,
-          fontWeight: pinned ? 600 : 400,
+          color: isDone ? C.muted : started ? C.strong : C.text,
+          fontWeight: started ? 600 : 400,
           textDecoration: isDone ? 'line-through' : 'none',
           wordBreak: 'break-word',
           ...(PAD ? { fontFamily: HAND, fontSize: 16, lineHeight: `${RULE}px`, color: isDone ? C.muted : C.accent } : {}),
@@ -737,11 +742,26 @@ const TaskItem = React.memo(function TaskItem({ task, compact, now, openTabId, o
           {task.title}
         </div>
         {/* Directly under the title: under a long description they would be off the screen. */}
-        {selected && !isDone && agents.length === 0 && (
+        {selected && !isDone && (
           <div style={{ display: 'flex', gap: 6, margin: '6px 0 4px', flexWrap: 'wrap', alignItems: 'center', ...(PAD ? { margin: 0, minHeight: RULE } : {}) }}>
-            <AgentButtons task={task} openAgent={openAgent} projects={projects} onError={onError} lit={lit} />
+            {agents.length === 0 ? (
+              <AgentButtons task={task} openAgent={openAgent} projects={projects} onError={onError} lit={lit} />
+            ) : (
+              <div className="split">
+                <button
+                  type="button"
+                  data-act="free"
+                  className={lit === 'free' ? 'lit' : undefined}
+                  onClick={() => onToggle(task.id, 'pending')}
+                  title="Takes this task off its agent, so you can start it again. The agent isn't stopped."
+                >
+                  Free this task
+                </button>
+              </div>
+            )}
           </div>
         )}
+        <div style={grey}>
         {!compact && renderDescription(task.description, handleCheckToggle)}
         {!compact && (
           <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap', ...(PAD ? { marginTop: 0, alignItems: 'center', minHeight: RULE } : {}) }}>
@@ -1026,8 +1046,13 @@ function TasksPanel() {
   }, []);
 
   const openAgent = tabs.find(s => s.id === openTabId && s.kind === 'agent') || null;
-  const has = (id, flag) => (t) => agentsOn(t).some(s => s.id === id && s[flag]);
-  const pinnedTask = (openTabId && (tasks.find(has(openTabId, 'working')) || tasks.find(has(openTabId, 'queued')))) || null;
+  // The open tab's own tasks: the ones it is working on as it took them, then the ones it has yet to
+  // start, in the order it will.
+  const mine = !openTabId ? [] : tasks
+    .map(task => ({ task, on: agentsOn(task).find(s => s.id === openTabId) }))
+    .filter(t => t.on)
+    .sort((a, b) => (b.on.working - a.on.working) || (a.on.order - b.on.order))
+    .map(t => t.task);
 
   // Get unique session tags for filter dropdown
   const tags = [...new Set(tasks.map(t => t.session_tag).filter(Boolean))];
@@ -1252,10 +1277,10 @@ function TasksPanel() {
       )}
 
       {/* Outside the list's own scroller, so it comes and goes with the tab and the list stays put. */}
-      {pinnedTask && (
+      {mine.length > 0 && (
         <div className="this-tab">
-          <h2>This tab's task</h2>
-          {row(pinnedTask, { pinned: true })}
+          <h2>{mine.length > 1 ? `This tab's ${mine.length} tasks` : "This tab's task"}</h2>
+          {mine.map(task => row(task, { pinned: true }))}
         </div>
       )}
 

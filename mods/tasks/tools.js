@@ -60,13 +60,17 @@ function attachSession(task, sessionId, name) {
 // ── A task's status ──────────────────────────────────────────────────────────
 //
 // pending -> in-progress -> done. A task is in progress while a session is working on it, which is
-// the session's own record (`entry.task`, below), so it is read off the sessions as the list goes
-// out and not stored: a session that closes or moves to another task puts this one back to pending
-// with no write, and reopening it picks the task up again. Only 'done', and an 'in-progress' that
+// the session's own record (`entry.tasks`, below), so it is read off the sessions as the list goes
+// out and not stored: a session that closes puts its tasks back to pending with no write, and
+// reopening it picks them up again. Only 'done', and an 'in-progress' that
 // somebody set by hand with no session on it, are stored.
 
-/** Is this session's record on this task? A closed one is not, until it is reopened. */
-const holdsTask = (entry, task) => !!(entry && !entry.closed && entry.task && entry.task.id === task.id);
+/** A session's task references, in the order it took them. A record saved before a session could
+ *  have several has one, in `task`. */
+const heldTasks = (entry) => (entry && (entry.tasks || (entry.task ? [entry.task] : []))) || [];
+
+/** Is this task on this session's record? A closed session has none, until it is reopened. */
+const holdsTask = (entry, task) => !!(entry && !entry.closed && heldTasks(entry).some(r => r.id === task.id));
 
 /** The attached sessions working on a task now. Nobody is working on a finished one. */
 function workers(task) {
@@ -89,7 +93,7 @@ function releaseSession(sessionId, task) {
   const entry = sessionEntry(sessionId);
   unqueue(entry, task.id);
   if (!holdsTask(entry, task)) return false;
-  entry.task = null;
+  entry.tasks = heldTasks(entry).filter(r => r.id !== task.id);
   return true;
 }
 
@@ -111,14 +115,15 @@ function setTaskStatus(task, status) {
 }
 
 /**
- * One stored reference -> what the panel draws: { id, label, state, closedAt, working, queued }.
+ * One stored reference -> what the panel draws: { id, label, state, closedAt, working, queued, order }.
  *
  * state is 'live' (a running shell), 'closed' (a tombstone, reopenable with --resume), 'saved'
  * (a record that is neither running nor closed — restorable all the same) or 'gone' (the
  * retention sweep purged the tombstone, and there is nothing left to reopen).
  *
  * working: this session is on the task now. queued: it has been given the task and starts it when
- * its turn ends.
+ * its turn ends. order: the task's place among the ones it is working on, or among the ones it has
+ * been given, first is 0.
  */
 function describeSession(ref, task) {
   const live = ctx ? ctx.shells.get(ref.id) : null;
@@ -126,47 +131,66 @@ function describeSession(ref, task) {
   const entry = live || saved;
   const label = (entry && entry.name) || ref.name || (entry && entry.cwd ? path.basename(entry.cwd) : '') || ref.id;
   const working = task.status !== 'done' && holdsTask(entry, task);
-  if (live) return { id: ref.id, label, state: 'live', closedAt: null, working, queued: isQueued(live, task.id) };
+  const queued = isQueued(live, task.id);
+  const order = working ? openHeld(entry).findIndex(r => r.id === task.id)
+    : queued ? live.queuedTasks.indexOf(task.id) : null;
+  if (live) return { id: ref.id, label, state: 'live', closedAt: null, working, queued, order };
   if (saved) {
     return {
       id: ref.id, label,
       state: saved.closed ? 'closed' : 'saved',
       closedAt: saved.closed ? (saved.closedAt || saved.lastActivity || null) : null,
-      working, queued: false,
+      working, queued: false, order,
     };
   }
-  return { id: ref.id, label, state: 'gone', closedAt: null, working: false, queued: false };
+  return { id: ref.id, label, state: 'gone', closedAt: null, working: false, queued: false, order: null };
 }
 
-// ── The task a session is working on ─────────────────────────────────────────
+// ── The tasks a session is working on ────────────────────────────────────────
 //
-// The other direction from the references above. A session that says which task it is working on
-// (work_on_task, or being given one by the user in Tasks) keeps it on its own shell entry, next
-// to its id: `entry.task = { id, title }`, which state.json carries through a restart, a close and
-// a restore (server.js, restoreTaskRef). So it is part of the session's own context — what
+// The other direction from the references above. A session that says which tasks it is working on
+// (work_on_task, or being given one by the user in Tasks) keeps them on its own shell entry, next
+// to its id: `entry.tasks = [{ id, title }]`, which state.json carries through a restart, a close
+// and a restore (server.js, restoreTaskRefs). So they are part of the session's own context — what
 // get_session_info tells it, what list_sessions tells other sessions, what its overview tile shows.
+//
+// A task comes off when the session gives it back, or the user frees it. A finished one stays until
+// the session takes another, so a tab that is done still says what it did.
 //
 // Only the id is the reference. A task's title and status are read from the task as they go out
 // (sessionTask), the way a session's state is read for a task above; the stored title is shown only
 // once the task itself has been deleted.
 
-/** `{ id, title, status, description }` for the task a session entry is working on, or null. */
-function sessionTask(entry) {
-  const ref = entry && entry.task;
-  if (!ref || !Number.isInteger(ref.id)) return null;
+/** The references whose task is still there to work on. */
+const openHeld = (entry) => heldTasks(entry).filter(r => tasks.some(t => t.id === r.id && t.status !== 'done'));
+
+function readTaskRef(ref) {
   const t = tasks.find(x => x.id === ref.id);
   if (!t) return { id: ref.id, title: ref.title || null, status: 'deleted', description: '' };
   return { id: t.id, title: t.title, status: statusOf(t), description: t.description || '' };
 }
 
-/** Tell every window what the live sessions that have a task are working on now (and `also`). */
+/** `[{ id, title, status, description }]`: every open task a session entry is working on. */
+const sessionTasks = (entry) => openHeld(entry).map(readTaskRef);
+
+/**
+ * The one to show where there is room for one: the open task it took last, else the last it
+ * finished, or null. `more` is how many other open ones it has.
+ */
+function sessionTask(entry) {
+  const open = openHeld(entry);
+  const ref = open.at(-1) || heldTasks(entry).at(-1);
+  return ref ? { ...readTaskRef(ref), more: Math.max(0, open.length - 1) } : null;
+}
+
+/** Tell every window what the live sessions that have tasks are working on now (and `also`). */
 function pingSessionTasks(also = []) {
   if (!ctx || !ctx.shells) return;
   const out = {};
   for (const id of also) out[id] = null;
   for (const [id, entry] of ctx.shells) {
     const t = sessionTask(entry);
-    if (t) out[id] = { id: t.id, title: t.title, status: t.status };
+    if (t) out[id] = { id: t.id, title: t.title, status: t.status, more: t.more };
   }
   if (!Object.keys(out).length) return;
   const msg = { type: 'session-tasks', tasks: out };
@@ -178,14 +202,17 @@ function pingSessionTasks(also = []) {
 }
 
 /**
- * Point a live session at a task, or at none (`task` null). Attaches the session to the task as
- * well (the #719 reference, so the panel badges it), which is what puts the task in progress. A
- * stored 'in-progress' is dropped, because the session says it now and it has to end with it.
+ * Add a task to the ones a live session is working on, or take it off all of them (`task` null).
+ * Attaches the session to the task as well (the #719 reference, so the panel badges it), which is
+ * what puts the task in progress. A stored 'in-progress' is dropped, because the session says it now
+ * and it has to end with it.
  */
 function setSessionTask(sessionId, task) {
   const entry = ctx && ctx.shells.get(sessionId);
   if (!entry) return false;
-  entry.task = task ? { id: task.id, title: task.title } : null;
+  // Finished ones go as a new one is taken; one it already has keeps its place.
+  const open = openHeld(entry);
+  entry.tasks = !task ? [] : open.some(r => r.id === task.id) ? open : [...open, { id: task.id, title: task.title }];
   if (task) {
     unqueue(entry, task.id);
     attachSession(task, sessionId, entry.name);
@@ -394,9 +421,9 @@ function init(context) {
     },
 
     work_on_task: {
-      description: 'Take a task: say that this session is working on it, by its id from list_tasks. Call it when you start on a task from the list, whether you picked it or the user asked for it. It is kept on this session\'s own record, next to its id, so it becomes part of this session\'s Deep Steve context: get_session_info returns it as `task`, other sessions see it on your row in list_sessions, and the user sees it on this tab\'s overview tile (⌘O). The task is in-progress for as long as a session is working on it, and this session is attached to it. A session works on one task at a time, so a second call moves it; pass id null when it is working on none. Call complete_task when the task is done.',
+      description: 'Take a task: say that this session is working on it, by its id from list_tasks. Call it when you start on a task from the list, whether you picked it or the user asked for it. It is kept on this session\'s own record, next to its id, so it becomes part of this session\'s Deep Steve context: get_session_info returns it in `tasks`, other sessions see it on your row in list_sessions, and the user sees it in the Tasks panel and on this tab\'s overview tile (⌘O). The task is in-progress for as long as a session is working on it, and nobody else will start it. A session can have several: each call adds one. Call complete_task on each as it is done. To give one back unfinished, set it to pending with update_task; pass id null to give them all back.',
       schema: {
-        id: z.number().int().nullable().describe('The task id, or null for no task'),
+        id: z.number().int().nullable().describe('The task id, or null to give back every task this session has'),
       },
       handler: async ({ id }, extra) => {
         const callerId = callerShellId(extra);
@@ -412,8 +439,10 @@ function init(context) {
         setSessionTask(callerId, task);
         const others = workers(task).filter(r => r.id !== callerId).map(r => `${describeSession(r, task).label} (${r.id})`);
         const also = others.length ? ` Also working on it: ${others.join(', ')}.` : '';
+        const rest = sessionTasks(ctx.shells.get(callerId)).filter(t => t.id !== task.id).map(t => `#${t.id} "${t.title}"`);
+        const has = rest.length ? ` This session also still has ${rest.join(', ')}: finish each with complete_task, or give it back by setting it to pending with update_task.` : '';
         const desc = task.description ? `\n\n${task.description}` : '';
-        return { content: [{ type: 'text', text: `This session is working on task #${task.id}: "${task.title}" (${statusOf(task)}).${also}${desc}` }] };
+        return { content: [{ type: 'text', text: `This session is working on task #${task.id}: "${task.title}" (${statusOf(task)}).${also}${has}${desc}` }] };
       },
     },
 
@@ -703,7 +732,7 @@ function registerRoutes(app, context) {
     }
     attachSession(task, result.id, name);
     saveTasks();
-    // Started for this task, so it is the task the session is working on (setSessionTask saves
+    // Started for this task, so it is a task the session is working on (setSessionTask saves
     // and broadcasts).
     if (!setSessionTask(result.id, task)) broadcastTasks();
     ctx.log(`[tasks] task #${id} -> started ${result.id} in ${cwd}`);
@@ -711,6 +740,6 @@ function registerRoutes(app, context) {
   });
 }
 
-// sessionTask is not test-only: sessionFacts() in mods/project-mods reads it, which is how
-// get_session_info, list_sessions and the overview tiles learn a session's task.
-module.exports = { init, registerRoutes, sessionTask };
+// These two are not test-only: sessionFacts() in mods/project-mods reads them, which is how
+// get_session_info, list_sessions and the overview tiles learn a session's tasks.
+module.exports = { init, registerRoutes, sessionTask, sessionTasks };

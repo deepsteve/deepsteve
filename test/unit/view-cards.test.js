@@ -257,7 +257,7 @@ test('GET /api/project-views/cards answers each id from its session', async () =
     c: { prompt: null, title: null, supported: false, customLabel: null, task: null },
     gone: { prompt: null, title: null, supported: false, customLabel: null, task: null },
     l: { prompt: null, title: null, supported: true, customLabel: 'Ads, the long way round', task: null },
-    t: { prompt: null, title: null, supported: false, customLabel: null, task: { id: 5, title: 'Since deleted', status: 'deleted' } },
+    t: { prompt: null, title: null, supported: false, customLabel: null, task: { id: 5, title: 'Since deleted', status: 'deleted', more: 0 } },
   });
 });
 

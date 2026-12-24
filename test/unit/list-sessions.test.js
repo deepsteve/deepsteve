@@ -213,20 +213,21 @@ test('each row carries its one-liner: the Custom Label first, cut to 200 charact
 });
 
 test('a session working on a task carries it: the brief in get_session_info, the headline in a row', async () => {
-  shells.get('sess-a').task = { id: 3, title: 'old title' };
-  shells.get('sess-sub').task = { id: 99, title: 'Since deleted' };
+  shells.get('sess-a').tasks = [{ id: 3, title: 'old title' }];
+  shells.get('sess-sub').tasks = [{ id: 99, title: 'Since deleted' }];
   try {
     const info = payload(await tools.get_session_info.handler({}, asSession('sess-a')));
-    assert.deepStrictEqual(info.task, { id: 3, title: 'Ship the footer', status: 'in-progress', description: 'All of it' },
+    assert.deepStrictEqual(info.task, { id: 3, title: 'Ship the footer', status: 'in-progress', description: 'All of it', more: 0 },
       'read from the task as it is now, not the title stored with the reference');
+    assert.deepStrictEqual(info.tasks.map((t) => t.id), [3], 'and every open one it has');
     const p = await list({}, asSession('sess-a'));
     const row = (id) => p.sessions.find((s) => s.id === id);
-    assert.deepStrictEqual(row('sess-a').task, { id: 3, title: 'Ship the footer', status: 'in-progress' }, 'no description on a roster');
-    assert.deepStrictEqual(row('sess-sub').task, { id: 99, title: 'Since deleted', status: 'deleted' });
+    assert.deepStrictEqual(row('sess-a').task, { id: 3, title: 'Ship the footer', status: 'in-progress', more: 0 }, 'no description on a roster');
+    assert.deepStrictEqual(row('sess-sub').task, { id: 99, title: 'Since deleted', status: 'deleted', more: 0 });
     assert.strictEqual(row('sess-wt').task, null);
   } finally {
-    delete shells.get('sess-a').task;
-    delete shells.get('sess-sub').task;
+    delete shells.get('sess-a').tasks;
+    delete shells.get('sess-sub').tasks;
   }
 });
 

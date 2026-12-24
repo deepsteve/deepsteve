@@ -14,11 +14,11 @@
     #tasks-root { min-height: 100vh; }
     /* tasks.jsx sets the --split-* colors on the panel's root; they differ on the pad. */
     .task-list { outline: none; }
-    .task-list:focus-visible:not(:has(.selected)) { box-shadow: inset 0 0 0 2px var(--split-accent); }
+    .task-list:focus-visible:not(:has(.selected)) { box-shadow: inset 0 0 0 1px var(--split-edge); }
     .task-list .task-row { cursor: pointer; }
     .task-list .task-row:hover { background: var(--row-hover); }
     .task-list .task-row.selected { background: var(--split-hover); box-shadow: inset 3px 0 0 var(--split-accent); }
-    /* The open tab's own task, lifted off the list: a lighter surface, a soft shadow, and rows that
+    /* The open tab's own tasks, lifted off the list: a lighter surface, a soft shadow, and rows that
        pass under its bottom edge. No outline or accent, which would read as selected. */
     .this-tab {
       position: relative;
@@ -33,6 +33,8 @@
       box-shadow: var(--card-shadow);
     }
     .this-tab h2 { padding: 8px 12px 0; font: 500 11px/16px system-ui; color: var(--card-muted); }
+    .this-tab .task-row + .task-row { border-top: 1px solid var(--split-edge); }
+    body.pad .this-tab .task-row + .task-row { border-top: 0; }
     .this-tab + .task-list { padding-top: 28px; } /* clears the card at rest; one line of the pad's ruling */
     /* The agent on a task: a button that goes to its tab, or a plain label in that tab. */
     .agent-badge {
@@ -66,6 +68,8 @@
     .split button:last-child { border-radius: 0 5px 5px 0; border-left: 1px solid var(--split-edge); }
     .split button:hover:enabled { background: var(--split-hover); color: var(--split-accent); }
     .split button:active:enabled { background: var(--split-press); }
+    /* A single one, smaller: Free this task. */
+    .split button:only-child { padding: 1px 12px; border-left: 0; border-radius: 5px; font-size: 13px; }
     /* The one the arrow keys are on: Enter presses it. */
     .split button.lit:enabled, button.agent-badge.lit { background: var(--split-accent); color: var(--split-on-accent); }
     .split button:focus-visible { outline: 2px solid var(--split-accent); outline-offset: 1px; }

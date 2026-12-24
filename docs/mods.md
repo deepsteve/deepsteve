@@ -781,8 +781,8 @@ daemon's `enabledMods` and `modBackendsOn` settings are the server half; see
 
 **A task is pending, then in-progress while a session is working on it, then done.** In-progress is
 read off the sessions as the list goes out (`statusOf()`), from the task each one says it is on
-(`entry.task`, below), and is not stored. So a session that closes or moves to another task puts
-this one back to pending, and reopening it picks the task up again; a session waiting to be resumed
+(`entry.tasks`, below), and is not stored. So a session that closes puts its tasks back to pending,
+and reopening it picks them up again; a session waiting to be resumed
 after a restart still counts. Only `done` is stored, and an `in-progress` somebody set by hand
 with no session on the task, which is dropped when a session takes it. Setting `pending` outright
 takes every session off the task.
@@ -812,9 +812,13 @@ task's sessions is `working` or `queued`):
   starts out lit, and Enter presses the lit one. The keys need the panel to have the focus, which a
   click in it gives.
 - A task an agent has is greyed out in place, under a badge that goes to that agent's tab. It has no
-  Start or New Chat. The list is in the server's order whatever a task's status, so an agent taking
+  Start or New Chat. Selected, it has **Free this task**, which sets it to pending: off its agent, for
+  one that dropped it without saying so. The agent is not stopped. The list is in the server's order whatever a task's status, so an agent taking
   one never moves it.
-- The open tab's own task is also drawn above the list, outside its scroller, whatever the filters.
+- An agent can have several. The ones it was given and has not started say "Agent starts this next",
+  then "Waiting for agent", by `order`, which `describeSession()` sends with `working` and `queued`.
+- The open tab's own tasks are also drawn above the list, outside its scroller, whatever the filters:
+  the ones it is working on, then the waiting ones in order.
 - The filters are open, no agent, has agent and done. Open is the middle two together. They go by
   the agents, not the stored status, so an `in-progress` set by hand is under "no agent".
 
@@ -835,21 +839,23 @@ Both prompts end by asking for `complete_task`. Tests: `test/unit/tasks-sessions
   task is free at once. One reopening does not, so the panel re-reads it every minute and shortly
   after its own tabs change.
 
-**A session can say which task it is working on (`work_on_task`).** That is the other direction,
-and it is kept on the **session**, not the task: `entry.task = { id, title }` on the shell entry,
+**A session can say which tasks it is working on (`work_on_task`).** That is the other direction,
+and it is kept on the **session**, not the task: `entry.tasks = [{ id, title }]` on the shell entry,
 next to its id, which `state.json` carries through a restart, a close and a restore
-(`restoreTaskRef()` in `server.js`). So the task is part of the session's own Deep Steve context.
+(`restoreTaskRefs()` in `server.js`). So they are part of the session's own Deep Steve context. A
+record from before a session could have several has one, in `task`; `heldTasks()` reads both.
 
-- **Writers.** `work_on_task({ id })` from the session itself (it names only its caller; `id: null`
-  takes it off, and a second call moves it — one task at a time), `update_task` to in-progress,
-  and the user's Start and New Chat. Each also attaches the session to the task, which is
-  what puts it in progress. `complete_task` leaves the reference alone, so a finished session
-  still says what it finished.
-- **Only the id is the reference.** `sessionTask(entry)` reads the task's title, status and
-  description as they go out, the way a task reads its sessions' state; the stored title is shown
+- **Writers.** `work_on_task({ id })` from the session itself (it names only its caller; each call
+  adds one, and `id: null` gives them all back), `update_task` to in-progress, and the user's Start
+  and New Chat. Each also attaches the session to the task, which is what puts it in progress.
+  `update_task` to pending takes one off. `complete_task` leaves the reference alone until the
+  session takes another task, so a finished session still says what it finished.
+- **Only the id is the reference.** `sessionTasks(entry)` (every open one) and `sessionTask(entry)`
+  (the one to show where there is room for one: the open task taken last, with `more`, how many
+  others) read the task's title, status and description as they go out, the way a task reads its sessions' state; the stored title is shown
   only once the task has been deleted (status `"deleted"`).
-- **Readers.** `get_session_info` returns `task` (with the description), each `list_sessions` row
-  `{ id, title, status }`, and `list_tasks` marks the session "working on it". All three go
+- **Readers.** `get_session_info` returns `task` and `tasks` (with descriptions), each
+  `list_sessions` row `{ id, title, status, more }`, and `list_tasks` marks the session "working on it". All three go
   through `sessionFacts()` in `mods/project-mods/tools.js`, which the cards route shares, so
   overview mode (⌘O) gets the task with each tile's one-liner and draws it as a chip ahead of it
   (`paintLabel()` in `overview-mode.js`; ✓ when done, nothing once deleted).

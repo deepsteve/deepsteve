@@ -116,11 +116,12 @@ function harness() {
     sessionLog.emit('tombstoned', sessionId);
     shells.delete(sessionId);
   };
+  const held = (sessionId) => (shells.get(sessionId).tasks || []).map((r) => r.id);
   const sessionTaskPings = () => broadcasts.filter((m) => m.type === 'session-tasks');
 
   return {
     shells, saved, deliveries, broadcasts, sent, reloadClients, tools: registered, call, addTask, wireTask, storedTask, attach, detach, open,
-    workOn, work, setStatus, close, prompts, gates, personOnly, caller, sessionTaskPings, stateSaves: () => stateSaves,
+    workOn, work, setStatus, close, prompts, gates, personOnly, caller, held, sessionTaskPings, stateSaves: () => stateSaves,
   };
 }
 
@@ -174,10 +175,10 @@ test('every session state is read from the daemon as the list goes out', async (
   h.attach(id, 'S-saved');
 
   assert.deepStrictEqual(h.wireTask(id).sessions, [
-    { id: 'S-live', label: 'Fix login', state: 'live', closedAt: null, working: false, queued: false },
-    { id: 'S-closed', label: 'Old work', state: 'closed', closedAt: 1000, working: false, queued: false },
+    { id: 'S-live', label: 'Fix login', state: 'live', closedAt: null, working: false, queued: false, order: null },
+    { id: 'S-closed', label: 'Old work', state: 'closed', closedAt: 1000, working: false, queued: false, order: null },
     // No name anywhere: the folder is the label, as a tab would show it.
-    { id: 'S-saved', label: path.basename(PROJECT), state: 'saved', closedAt: null, working: false, queued: false },
+    { id: 'S-saved', label: path.basename(PROJECT), state: 'saved', closedAt: null, working: false, queued: false, order: null },
   ]);
 });
 
@@ -186,7 +187,7 @@ test('a purged session is "gone" and keeps the name it was attached with', async
   const id = await h.addTask('purged', 'S-live');
   h.attach(id, 'S-closed');
   delete h.saved['S-closed'];   // what pruneClosedSessions() does to an old tombstone
-  assert.deepStrictEqual(h.wireTask(id).sessions[1], { id: 'S-closed', label: 'Old work', state: 'gone', closedAt: null, working: false, queued: false });
+  assert.deepStrictEqual(h.wireTask(id).sessions[1], { id: 'S-closed', label: 'Old work', state: 'gone', closedAt: null, working: false, queued: false, order: null });
 });
 
 test('a live session that closes reads as closed on the next list, with no task write', async () => {
@@ -195,7 +196,7 @@ test('a live session that closes reads as closed on the next list, with no task 
   const before = fs.readFileSync(TASKS_FILE, 'utf8');
   h.shells.delete('S-live');
   h.saved['S-live'] = { cwd: PROJECT, name: 'Fix login', closed: true, closedAt: 5000 };
-  assert.deepStrictEqual(h.wireTask(id).sessions[0], { id: 'S-live', label: 'Fix login', state: 'closed', closedAt: 5000, working: false, queued: false });
+  assert.deepStrictEqual(h.wireTask(id).sessions[0], { id: 'S-live', label: 'Fix login', state: 'closed', closedAt: 5000, working: false, queued: false, order: null });
   assert.strictEqual(fs.readFileSync(TASKS_FILE, 'utf8'), before);
 });
 
@@ -295,14 +296,14 @@ test('work_on_task keeps the task on the caller\'s own record, attaches it, and 
 
   const said = await h.workOn(id, 'S-two');
   assert.match(said, new RegExp(`working on task #${id}: "write the notes" \\(in-progress\\)`));
-  assert.deepStrictEqual(h.shells.get('S-two').task, { id, title: 'write the notes' }, 'on the shell entry, which state.json carries');
+  assert.deepStrictEqual(h.shells.get('S-two').tasks, [{ id, title: 'write the notes' }], 'on the shell entry, which state.json carries');
   assert.ok(h.stateSaves() > 0, 'and the daemon was told to save it');
   assert.deepStrictEqual(h.storedTask(id).sessions, [{ id: 'S-two', name: 'Notes' }], 'attached, so the panel badges it');
   assert.strictEqual(h.wireTask(id).status, 'in-progress', 'a pending task is started');
 
   // Every window hears it, on both channels, so a tile updates without asking.
   const ping = h.sessionTaskPings().at(-1);
-  assert.deepStrictEqual(ping.tasks['S-two'], { id, title: 'write the notes', status: 'in-progress' });
+  assert.deepStrictEqual(ping.tasks['S-two'], { id, title: 'write the notes', status: 'in-progress', more: 0 });
   assert.deepStrictEqual(h.sent.at(-1), ping);
 
   const wire = h.wireTask(id).sessions.find((s) => s.id === 'S-two');
@@ -318,40 +319,42 @@ test('a session\'s task is read from the task as it goes out: renamed, done, the
   const entry = h.shells.get('S-live');
 
   await h.tools.update_task.handler({ id, title: 'second name' });
-  assert.deepStrictEqual(tools.sessionTask(entry), { id, title: 'second name', status: 'in-progress', description: '' });
+  assert.deepStrictEqual(tools.sessionTask(entry), { id, title: 'second name', status: 'in-progress', description: '', more: 0 });
   assert.strictEqual(h.sessionTaskPings().at(-1).tasks['S-live'].title, 'second name', 'a rename reaches the tile');
-  assert.strictEqual(entry.task.title, 'first name', 'the stored title is only a fallback, and is not rewritten');
+  assert.strictEqual(entry.tasks[0].title, 'first name', 'the stored title is only a fallback, and is not rewritten');
 
   await h.tools.complete_task.handler({ id });
   assert.strictEqual(tools.sessionTask(entry).status, 'done', 'finishing it does not take it off the session');
 
   h.call('DELETE /api/tasks/:id', { params: { id: String(id) } });
-  assert.deepStrictEqual(tools.sessionTask(entry), { id, title: 'first name', status: 'deleted', description: '' },
+  assert.deepStrictEqual(tools.sessionTask(entry), { id, title: 'first name', status: 'deleted', description: '', more: 0 },
     'a deleted task falls back to the title it had when the session took it');
 });
 
-test('a second call moves the session, null takes it off, and refusals change nothing', async () => {
+test('a second call adds a task, null gives them all back, and refusals change nothing', async () => {
   const h = harness();
   const a = await h.addTask('a', 'S-live');
   const b = await h.addTask('b', 'S-live');
   await h.workOn(a, 'S-live');
   await h.workOn(b, 'S-live');
-  assert.strictEqual(h.shells.get('S-live').task.id, b, 'one task at a time');
+  assert.deepStrictEqual(h.held('S-live'), [a, b], 'both, in the order it took them');
+  assert.match(await h.workOn(a, 'S-live'), new RegExp(`also still has #${b} "b"`), 'and it is told what else it has');
+  assert.deepStrictEqual(h.held('S-live'), [a, b], 'taking one it has changes nothing');
 
   assert.match(await h.workOn(null, 'S-live'), /not working on a task/);
-  assert.strictEqual(h.shells.get('S-live').task, null);
+  assert.deepStrictEqual(h.held('S-live'), []);
   assert.strictEqual(h.sessionTaskPings().at(-1).tasks['S-live'], null, 'the tile is told to drop it');
   assert.strictEqual(tools.sessionTask(h.shells.get('S-live')), null);
 
   assert.match(await h.workOn(9999, 'S-live'), /not found/);
-  assert.strictEqual(h.shells.get('S-live').task, null);
+  assert.deepStrictEqual(h.held('S-live'), []);
   assert.match(await h.workOn(a), /Only a Deep Steve session/);
   assert.match(await h.workOn(a, 'S-unknown'), /Only a Deep Steve session/);
 });
 
 // ── pending, in progress, done ───────────────────────────────────────────────
 
-test('a task is in progress only while a session is on it: closing or moving on puts it back', async () => {
+test('a task is in progress only while a session is on it: closing or giving it back frees it', async () => {
   const h = harness();
   const a = await h.addTask('a', 'S-live');
   const b = await h.addTask('b');
@@ -362,8 +365,11 @@ test('a task is in progress only while a session is on it: closing or moving on 
   assert.strictEqual(h.storedTask(a).status, 'pending', 'read off the session, never stored');
 
   await h.workOn(b, 'S-live');
-  assert.strictEqual(h.wireTask(a).status, 'pending', 'it moved to b');
+  assert.strictEqual(h.wireTask(a).status, 'in-progress', 'taking b does not let go of a');
   assert.strictEqual(h.wireTask(b).status, 'in-progress');
+  await h.tools.update_task.handler({ id: a, status: 'pending' }, h.caller('S-live'));
+  assert.strictEqual(h.wireTask(a).status, 'pending', 'given back');
+  assert.strictEqual(h.wireTask(b).status, 'in-progress', 'and only that one');
 
   h.close('S-live');
   assert.strictEqual(h.wireTask(b).status, 'pending', 'nobody is working on it now');
@@ -392,7 +398,7 @@ test('done stays done when the session that did it is still open, and unticking 
 
   h.setStatus(id, 'pending');
   assert.strictEqual(h.wireTask(id).status, 'pending');
-  assert.strictEqual(h.shells.get('S-live').task, null);
+  assert.deepStrictEqual(h.held('S-live'), []);
   assert.strictEqual(h.sessionTaskPings().at(-1).tasks['S-live'], null, 'and its tile hears so');
 });
 
@@ -400,13 +406,13 @@ test('an agent setting a task in-progress takes it; one set by hand is stored, u
   const h = harness();
   const mine = await h.addTask('mine');
   await h.tools.update_task.handler({ id: mine, status: 'in-progress' }, h.caller('S-live'));
-  assert.strictEqual(h.shells.get('S-live').task.id, mine);
+  assert.deepStrictEqual(h.held('S-live'), [mine]);
   assert.strictEqual(h.storedTask(mine).status, 'pending');
 
   // Another session saying so does not take it away from the one working on it.
   h.shells.set('S-two', { cwd: PROJECT, name: 'Two' });
   await h.tools.update_task.handler({ id: mine, status: 'in-progress' }, h.caller('S-two'));
-  assert.strictEqual(h.shells.get('S-two').task, undefined);
+  assert.deepStrictEqual(h.held('S-two'), []);
 
   const byHand = await h.addTask('by hand');
   h.setStatus(byHand, 'in-progress');
@@ -414,6 +420,42 @@ test('an agent setting a task in-progress takes it; one set by hand is stored, u
   assert.match(await h.workOn(byHand, 'S-two'), /in-progress/);
   h.close('S-two');
   assert.strictEqual(h.wireTask(byHand).status, 'pending', 'it ended with the session that took it');
+});
+
+test('a session with several tasks: each says where it comes, and finishing one leaves the rest', async () => {
+  const h = harness();
+  const [a, b, c, d, e] = [await h.addTask('a'), await h.addTask('b'), await h.addTask('c'), await h.addTask('d'), await h.addTask('e')];
+  await h.workOn(a, 'S-live');
+  await h.workOn(b, 'S-live');
+  for (const id of [c, d, e]) h.work(id, 'S-live');
+  const on = (id) => { const s = h.wireTask(id).sessions.find((x) => x.id === 'S-live'); return [s.working, s.queued, s.order]; };
+  assert.deepStrictEqual([a, b, c, d, e].map(on), [
+    [true, false, 0], [true, false, 1], [false, true, 0], [false, true, 1], [false, true, 2],
+  ]);
+  const entry = h.shells.get('S-live');
+  assert.deepStrictEqual([tools.sessionTask(entry).id, tools.sessionTask(entry).more], [b, 1], 'the last one taken, and one more');
+  assert.deepStrictEqual(tools.sessionTasks(entry).map((t) => t.id), [a, b]);
+
+  await h.tools.complete_task.handler({ id: b });
+  assert.deepStrictEqual([tools.sessionTask(entry).id, tools.sessionTask(entry).more], [a, 0], 'an open one before a finished one');
+  h.setStatus(c, 'pending');   // Free this task, on one it has not started
+  assert.deepStrictEqual([a, d, e].map(on), [[true, false, 0], [false, true, 0], [false, true, 1]], 'the next in line moves up');
+  assert.strictEqual(h.prompts[0].run(), 'skipped', 'and the freed one is never typed');
+
+  h.prompts[1].run();
+  assert.deepStrictEqual(h.held('S-live'), [a, d], 'starting one adds it, and drops the finished one');
+  h.close('S-live');
+  assert.deepStrictEqual([a, d].map((id) => h.wireTask(id).status), ['pending', 'pending'], 'a close frees them all');
+});
+
+test('a record saved with one `task` still has it, and taking another keeps it', async () => {
+  const h = harness();
+  const a = await h.addTask('from before', 'S-live');
+  const b = await h.addTask('new');
+  h.shells.get('S-live').task = { id: a, title: 'from before' };
+  assert.strictEqual(h.wireTask(a).status, 'in-progress');
+  await h.workOn(b, 'S-live');
+  assert.deepStrictEqual(h.held('S-live'), [a, b]);
 });
 
 test('work_on_task says who else is on the task', async () => {
@@ -472,7 +514,7 @@ test('an open agent is queued for the task, and working on it once the prompt is
   let s = h.wireTask(id).sessions[0];
   assert.deepStrictEqual([s.id, s.queued, s.working], ['S-live', true, false]);
   assert.strictEqual(h.wireTask(id).status, 'pending', 'it has not started yet');
-  assert.strictEqual(h.shells.get('S-live').task, undefined, 'whatever it is on now is still its task');
+  assert.deepStrictEqual(h.held('S-live'), [], 'nor is it on the session yet');
 
   h.work(id, 'S-live');
   assert.strictEqual(h.prompts.length, 1, 'a second click does not send it twice');
@@ -508,7 +550,7 @@ test('detaching the session that is working on a task takes it off', async () =>
   const id = await h.addTask('off', 'S-live');
   await h.workOn(id, 'S-live');
   h.detach(id, 'S-live');
-  assert.strictEqual(h.shells.get('S-live').task, null);
+  assert.deepStrictEqual(h.held('S-live'), []);
   assert.strictEqual(h.wireTask(id).status, 'pending');
 });
 
