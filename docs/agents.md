@@ -262,7 +262,7 @@ path. What Codex does *not* have is ongoing idle/busy classification: `state` fr
 - No fork. Per-tab `CODEX_HOME` is the closest thing.
 - No `/rc` inheritance — that is a Claude Code feature and `maybeInheritRemoteControl`
   returns immediately for anything else.
-- No transcript-derived tab label, and no History pane (#672): both read a Claude
+- No transcript-derived tab label, and no Super view (#672): both read a Claude
   `.jsonl`, and Codex tabs have `claudeSessionId: null` by construction. The label falls
   back to the directory name; the History affordance is simply absent from the tab, and
   the endpoint answers `{ supported: false }` rather than an error.

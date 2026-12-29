@@ -38,6 +38,23 @@ const DROP_TYPES = new Set([
   'relocated', 'queue-operation',
 ]);
 
+/**
+ * A message typed while the agent was working, as the user record it never becomes.
+ *
+ * Claude Code hands such a message to the running turn as an `attachment` and writes no user
+ * record for it: 24 of 24 sampled appear nowhere else, so dropping it with the rest of the
+ * attachments leaves an answer with no question. Task notifications and messages from other
+ * sessions arrive the same way and are told apart by `origin.kind`.
+ */
+function midTurnMessage(record) {
+  const a = record.type === 'attachment' ? record.attachment : null;
+  if (!a || a.type !== 'queued_command' || a.isMeta || !a.origin || a.origin.kind !== 'human') return null;
+  return {
+    type: 'user', uuid: record.uuid, parentUuid: record.parentUuid, timestamp: record.timestamp,
+    isSidechain: record.isSidechain, message: { role: 'user', content: a.prompt },
+  };
+}
+
 // Text-bearing `type:"user"` records that are not something a human typed:
 // slash-command plumbing, bash-tool echoes, interrupt markers, harness notices.
 //
@@ -144,6 +161,8 @@ function normalizeRecord(record, loc) {
   const { offset = 0, bytes = 0 } = loc || {};
   const type = record.type;
 
+  const sent = midTurnMessage(record);
+  if (sent) return normalizeRecord(sent, loc).map((e) => ({ ...e, midTurn: true }));
   if (DROP_TYPES.has(type)) return [];
 
   // `system` records are turn timings, away summaries and local-command notices.

@@ -1957,7 +1957,7 @@ routes), and `decision-bar.js` (the in-page bar).
   added to a plain tab, or to one reopened from the close stack, stays a tab. Every
   `decision-tabs` message carries `inline`: each inline record whose page still exists, answered
   or not, so an answered pane with `close_on_decision: false` can keep saying what was sent.
-  - **Layout.** The pane is a child of the owner's `.terminal-container`, like the History pane,
+  - **Layout.** The pane is a child of the owner's `.terminal-container`, like Super view,
     so it hides with the tab. `.has-inline-decision` moves the container's `bottom` up and the
     pane hangs below it at `top: 100%`, so FitAddon (which measures the xterm element's parent)
     fits the terminal to the space left and the container's ResizeObserver refits on every

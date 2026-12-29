@@ -49,7 +49,9 @@ function onKeyDown(e) {
   // passes through to the PTY for vim/terminal control sequences (e.g. <C-f>) — the
   // registry's matcher requires exact equality on all four modifiers, which is what
   // preserves that.
-  if (matchesShortcut(e)) {
+  //
+  // Under Super view there is no terminal text to search, so the browser's own Find gets the key.
+  if (matchesShortcut(e) && !callbacks.isCovered?.()) {
     e.preventDefault();
     e.stopPropagation();
     if (isOpen) {

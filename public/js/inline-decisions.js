@@ -12,7 +12,7 @@
  * close_on_decision:false stays, so its bar can say what was sent, until the agent or the
  * pane's ✕ closes it.
  *
- * Layout. The pane lives INSIDE the owner's .terminal-container, the same as the History pane
+ * Layout. The pane lives INSIDE the owner's .terminal-container, the same as Super view
  * and the ⌘F bar, so it hides with the tab and comes back with it. The container's own box ends
  * above the pane (`.has-inline-decision` sets its `bottom`) and the pane hangs below it at
  * `top: 100%`. That keeps the container the box FitAddon measures (it reads the xterm element's

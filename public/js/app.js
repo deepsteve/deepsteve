@@ -2293,6 +2293,7 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
           const sess = sessions.get(msg.id);
           if (sess) sess.agentType = msg.agentType;
           TabManager.updateHistoryAffordance(msg.id, msg.agentType === 'claude');
+          if (msg.agentType === 'claude') SessionHistory.adopt(msg.id);
         }
       } else if (msg.type === 'close-tab') {
         if (assignedId) killSession(assignedId);
@@ -2373,6 +2374,7 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
           // The daemon decides what is asking; a decision tab keeps it on while the agent works.
           s.asking = msg.asking || null;
           TabManager.updateAsking(sid, s.asking);
+          SessionHistory.refresh(sid);
           if (sid === activeId) setHashCommandsWaiting(msg.waiting);
           s.scrollControl.syncViewport();
           if (msg.waiting && activeId !== sid) {
@@ -3620,11 +3622,9 @@ function switchTo(id) {
       try {
         fitTerminal(session.term, session.fit, session.ws);
       } finally {
-        // A History pane belongs to its tab and is NOT closed on a switch (unlike
-        // the ⌘F bar above), so coming back to a tab that had one finds it still
-        // up. Focus has to follow it, or the terminal behind it takes the
-        // keyboard and every arrow key goes to the agent instead of the pane.
-        if (!SessionHistory.focusIfOpen(id)) session.term.focus();
+        // In Super view too: its pane covers the conversation, not the input box.
+        session.term.focus();
+        SessionHistory.shown(id);
         requestAnimationFrame(() => {
           session.scrollControl.scrollToBottom();
         });
@@ -4285,7 +4285,7 @@ function killSession(id, { serverClosed = false } = {}) {
     return;
   }
 
-  // The History pane lives inside session.container, so removing the container
+  // The Super view pane lives inside session.container, so removing the container
   // takes its DOM with it — but not its poll timer or its Map entry (#672).
   SessionHistory.discard(id);
 
@@ -4380,6 +4380,7 @@ async function sendToWindow(id, targetWindowId) {
 
   // Ack received — clean up locally (no server DELETE — shell stays alive for 30s grace period;
   // display-tab HTML stays on disk so the target window can fetch it)
+  SessionHistory.discard(id);
   if (session.resizeObserver) session.resizeObserver.disconnect();
   session.connHandle?.untrack(); // see killSession (#556)
   if (session.ws) session.ws.close();
@@ -6307,12 +6308,16 @@ async function init() {
   // never sees a request.
   initTimecardPresence({ windowId: getWindowId() });
 
-  // The transcript pane (#672). Opened from the tab's ⧗, its right-click menu,
+  // Super view (#672). Toggled from the tab's ⧗, its right-click menu,
   // the palette, or ⌘S (⌘H too, #704), whose registry entry and handler live in
   // session-history.js.
   SessionHistory.init({
     getSession: (id) => sessions.get(id) || null,
     getActiveSessionId: () => activeId,
+    getStatus: (id) => {
+      const s = sessions.get(id);
+      return s ? { waiting: !!s.waitingForInput, asking: s.asking || null } : null;
+    },
     focusTerminal: (id) => {
       const s = sessions.get(id || activeId);
       if (s?.term) s.term.focus();
@@ -6417,6 +6422,7 @@ async function init() {
 
   // Initialize Terminal Search (Cmd+F)
   initTerminalSearch({
+    isCovered: () => !!activeId && SessionHistory.isCovering(activeId),
     getActiveSession: () => {
       if (!activeId) return null;
       const s = sessions.get(activeId);

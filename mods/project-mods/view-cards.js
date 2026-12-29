@@ -7,7 +7,7 @@
  * them; this file answers "what was session X first asked".
  *
  * The answer is the first prompt in the session's Claude Code transcript, found with the same
- * reader and the same meta rules as the History pane (transcript-window.js, transcript-view.js),
+ * reader and the same meta rules as Super view (transcript-window.js, transcript-view.js),
  * so a slash command, an inherited `/rc`, a hook's output or a compaction summary is never taken
  * for the prompt. It lands near the head of the file, so only the first few windows are read.
  *

@@ -1,4 +1,4 @@
-// Unit tests for the History pane's pure helpers (#672).
+// Unit tests for Super view's helpers (#672): the transcript grouping, and which tabs are in it.
 //
 // The pane's layout you verify by looking at it. These four functions you cannot:
 // each one fails by producing a plausible-looking wrong transcript.
@@ -150,19 +150,15 @@ test('a tool line summarises the argument worth seeing at a glance', async () =>
   assert.strictEqual(toolSummary(entry({ input: JSON.stringify({}) })), '');
 });
 
-test('arrow-stepping walks prompts and answers, not the work between them', async () => {
-  // "Step through turns, not pixels" is the whole reason the pane owns its own
-  // viewport. Since #704 a step is a prompt or a final answer: landing on narration
-  // folded inside a work line would move the selection somewhere you cannot see.
-  const { isStepEntry } = await load();
-  assert.strictEqual(isStepEntry(entry({ role: 'user', kind: 'text' })), true, 'a prompt');
-  assert.strictEqual(isStepEntry(entry({ kind: 'text', stopReason: 'end_turn' })), true, 'an answer');
-  assert.strictEqual(isStepEntry(entry({ kind: 'text', stopReason: 'tool_use' })), false, 'narration before a tool call');
-  assert.strictEqual(isStepEntry(entry({ kind: 'text', stopReason: null })), false, 'no stop reason is not an answer');
-  assert.strictEqual(isStepEntry(entry({ kind: 'thinking', stopReason: 'end_turn' })), false);
-  assert.strictEqual(isStepEntry(entry({ kind: 'tool_use' })), false);
-  assert.strictEqual(isStepEntry(entry({ role: 'user', kind: 'text', meta: true, metaReason: 'machinery' })), false);
-  assert.strictEqual(isStepEntry(null), false);
+test('a prompt and an answer are told apart from the work between them', async () => {
+  const { isPromptEntry, isAnswerEntry } = await load();
+  assert.strictEqual(isPromptEntry(entry({ role: 'user', kind: 'text' })), true);
+  assert.strictEqual(isPromptEntry(entry({ role: 'user', kind: 'text', meta: true, metaReason: 'machinery' })), false);
+  assert.strictEqual(isAnswerEntry(entry({ kind: 'text', stopReason: 'end_turn' })), true);
+  assert.strictEqual(isAnswerEntry(entry({ kind: 'text', stopReason: 'tool_use' })), false, 'narration before a tool call');
+  assert.strictEqual(isAnswerEntry(entry({ kind: 'text', stopReason: null })), false, 'no stop reason is not an answer');
+  assert.strictEqual(isAnswerEntry(entry({ kind: 'thinking', stopReason: 'end_turn' })), false);
+  assert.strictEqual(isPromptEntry(null) || isAnswerEntry(null), false);
 });
 
 // ---------------------------------------------------------- prompt → answer
@@ -290,17 +286,44 @@ test('byte sizes read the way a person would say them', async () => {
   assert.strictEqual(formatBytes(139426503), '133.0 MB');
 });
 
-// ------------------------------------------------------------------ position
+// --------------------------------------------------- which tabs are in Super view
+//
+// getSession answers nothing here, so no pane is built: what is checked is the record.
 
-test('the reading position is per session and survives being read back', async () => {
-  const { rememberedAnchor } = await load();
-  sessionStorage.setItem('deepsteve-history-pos', JSON.stringify({ 'shell-a': { anchor: 'uuid-1' } }));
-  assert.strictEqual(rememberedAnchor('shell-a'), 'uuid-1');
-  assert.strictEqual(rememberedAnchor('shell-b'), null);
+const KEY = 'deepsteve-super-view';
+const modes = () => JSON.parse(sessionStorage.getItem(KEY) || '{}');
+
+test('a new agent tab opens the way the one you were last looking at is', async () => {
+  const { init, adopt, shown, toggle } = await load();
+  init({ getSession: () => null });
+  sessionStorage.removeItem(KEY);
+
+  adopt('first');
+  assert.strictEqual(modes().tabs.first, false, 'nothing chosen yet: the terminal');
+  toggle('first');
+  adopt('second');
+  assert.strictEqual(modes().tabs.second, true, 'opened from a tab in Super view');
+
+  sessionStorage.setItem(KEY, JSON.stringify({ tabs: { ...modes().tabs, plain: false }, last: true }));
+  shown('plain');
+  adopt('fourth');
+  assert.strictEqual(modes().tabs.fourth, false, 'opened after switching to a tab that shows its terminal');
 });
 
-test('a corrupt stored position is ignored, not thrown', async () => {
-  const { rememberedAnchor } = await load();
-  sessionStorage.setItem('deepsteve-history-pos', 'not json');
-  assert.strictEqual(rememberedAnchor('shell-a'), null);
+test('a tab this window already knows keeps its own view, and a closed one is forgotten', async () => {
+  const { adopt, shown, discard } = await load();
+  sessionStorage.setItem(KEY, JSON.stringify({ tabs: { kept: true }, last: false }));
+  adopt('kept');
+  assert.strictEqual(modes().tabs.kept, true);
+  shown('a-plain-terminal');
+  assert.strictEqual(modes().last, false, 'a tab with no Super view says nothing about the next one');
+  discard('kept');
+  assert.deepStrictEqual(modes().tabs, {});
+});
+
+test('a corrupt record is ignored, not thrown', async () => {
+  const { adopt } = await load();
+  sessionStorage.setItem(KEY, 'not json');
+  adopt('after-corruption');
+  assert.strictEqual(modes().tabs['after-corruption'], false);
 });

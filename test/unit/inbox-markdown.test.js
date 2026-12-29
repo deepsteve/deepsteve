@@ -1,4 +1,4 @@
-// mods/inbox/markdown.js (#670) — just enough markdown for a review conversation.
+// public/js/markdown.js (#670) — just enough markdown for a review conversation.
 //
 // Assertions are on the AST, never on HTML, because there IS no HTML: inbox.jsx maps
 // these tokens to React elements, which is what makes agent-authored text unable to become
@@ -17,7 +17,7 @@ const assert = require('node:assert');
 // still be a blank pane in the browser, which is the bug this shape prevents.
 let md;
 async function load() {
-  if (!md) md = await import('../../mods/inbox/markdown.js');
+  if (!md) md = await import('../../public/js/markdown.js');
   return md;
 }
 

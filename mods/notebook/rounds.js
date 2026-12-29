@@ -12,8 +12,8 @@
  * BETWEEN tool calls is narration; a finished page leaves it out, and a page still being
  * written shows the latest one as its status line.
  *
- * PURE: it takes the entries transcript-view.js makes (the same reader and meta rules as the
- * History pane) and returns plain objects. No fs, no clock, no server globals, so the rules
+ * PURE: it takes the entries transcript-view.js makes (the same reader and meta rules as
+ * Super view) and returns plain objects. No fs, no clock, no server globals, so the rules
  * below are tested from node:test with literal entries.
  */
 

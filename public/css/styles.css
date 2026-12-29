@@ -1403,7 +1403,7 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
   position: absolute;
   inset: 0;
   background: var(--ds-reconnect-overlay);
-  z-index: 10;
+  z-index: 24;
   pointer-events: none;
 }
 .terminal-container.reconnecting::after {
@@ -1419,7 +1419,7 @@ body { background: var(--ds-bg-primary); color: var(--ds-text-primary); font-fam
   border: 1px solid var(--ds-accent-orange);
   font-size: 16px;
   font-weight: 600;
-  z-index: 11;
+  z-index: 25;
   box-shadow: 0 0 20px var(--ds-reconnect-glow);
   animation: pulse 1.5s ease-in-out infinite;
   pointer-events: none;
@@ -2236,72 +2236,81 @@ kbd {
 .sched-hist-go { padding: 3px 8px; background: var(--ds-btn-neutral); border: 1px solid var(--ds-border); border-radius: 4px; color: var(--ds-text-primary); font-family: inherit; font-size: 11px; cursor: pointer; }
 .sched-hist-go:hover { background: var(--ds-btn-neutral-hover); }
 
-/* Session History (#672) — the transcript pane.
+/* Super view (session-history.js, #672) — the conversation, over the terminal.
 
-   ABSOLUTE, not fixed: it belongs to one tab, so it is mounted inside that
-   session's .terminal-container (position:absolute; inset:0) and hides with it on
-   a tab switch. Same reference box as .reload-overlay. z-index sits above the
-   ⌘F search bar (10) and below the reload overlay (100), so a live-reload notice
-   still lands on top of it.
+   Mounted inside its session's .terminal-container, so it hides with the tab. Its height is set
+   from the screen: it ends where Claude Code's own controls start, and the terminal's bottom rows
+   show below it. z-index is above the ⌘F bar (10) and below the reconnect overlay (24), the
+   drop zone (50) and the reload overlay (100).
 
-   Every colour is a --ds-* var so the shipped themes restyle it for free, and no
-   state is signalled by hue alone — win-95 collapses several accents onto the
-   same navy, which is why each row kind carries a glyph. */
-.sess-hist { position: absolute; inset: 0; z-index: 20; display: flex; padding: 6px; background: var(--ds-overlay); }
-.sess-hist-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--ds-bg-secondary); border: 1px solid var(--ds-border); border-radius: 6px; box-shadow: 0 8px 32px var(--ds-shadow); outline: none; }
-.sess-hist-header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--ds-bg-primary); border-bottom: 1px solid var(--ds-border); }
-.sess-hist-title { font-size: 13px; font-weight: 600; color: var(--ds-text-bright); }
-.sess-hist-sub { font-size: 11px; color: var(--ds-text-secondary); }
-.sess-hist-spacer { flex: 1; }
-.sess-hist-btn { min-width: 24px; padding: 2px 6px; background: var(--ds-btn-neutral); border: 1px solid var(--ds-border); border-radius: 4px; color: var(--ds-text-primary); font-family: inherit; font-size: 12px; line-height: 1.4; cursor: pointer; }
-.sess-hist-btn:hover { background: var(--ds-btn-neutral-hover); }
-.sess-hist-btn.on { border-color: var(--ds-accent-blue); color: var(--ds-accent-blue); }
-
-/* THE POINT OF THE WHOLE FEATURE: a scroll surface over the conversation, which
-   the terminal underneath structurally cannot offer. */
-.sess-hist-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px 0 24px; font-size: 13px; line-height: 1.5; color: var(--ds-text-primary); }
+   Every colour is a --ds-* var so the shipped themes restyle it, and nothing is told apart by hue
+   alone: win-95 collapses several accents onto one navy. */
+.sess-hist { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; background: var(--ds-bg-primary); border-bottom: 1px solid var(--ds-border); cursor: auto; }
+.sess-hist[hidden] { display: none; }
+#terminals.overview-mode .sess-hist { display: none; }
+/* overflow-anchor: the module holds the reading position itself, and two of them fight. */
+.sess-hist-body { position: relative; flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none; font-size: 14px; line-height: 1.6; color: var(--ds-text-primary); }
 .sess-hist-body::-webkit-scrollbar { width: 10px; }
 .sess-hist-body::-webkit-scrollbar-thumb { background: var(--ds-border); border-radius: 5px; }
 .sess-hist-body::-webkit-scrollbar-thumb:hover { background: var(--ds-text-secondary); }
-
-.sess-hist-note { padding: 32px 20px; font-size: 13px; color: var(--ds-text-secondary); text-align: center; }
-.sess-hist-warn { margin: 6px 12px; padding: 6px 10px; border: 1px solid var(--ds-accent-orange); border-radius: 4px; font-size: 12px; color: var(--ds-accent-orange); }
-.sess-hist-more { display: block; width: calc(100% - 24px); margin: 4px 12px; padding: 4px; background: transparent; border: 1px dashed var(--ds-border); border-radius: 4px; color: var(--ds-text-secondary); font-family: inherit; font-size: 11px; cursor: pointer; }
+/* A short conversation sits at the bottom, next to the input box. */
+.sess-hist-column { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: 100%; max-width: 860px; margin: 0 auto; padding: 20px 24px 16px; }
+.sess-hist-latest { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); padding: 3px 12px; background: var(--ds-btn-neutral); border: 1px solid var(--ds-border); border-radius: 12px; box-shadow: 0 2px 8px var(--ds-shadow); color: var(--ds-text-primary); font-family: inherit; font-size: 12px; cursor: pointer; }
+.sess-hist-latest:hover { background: var(--ds-btn-neutral-hover); }
+.sess-hist-latest[hidden] { display: none; }
+.sess-hist-more { align-self: center; margin-bottom: 12px; padding: 2px 12px; background: transparent; border: 1px dashed var(--ds-border); border-radius: 4px; color: var(--ds-text-secondary); font-family: inherit; font-size: 11px; cursor: pointer; }
 .sess-hist-more:hover { border-color: var(--ds-text-secondary); color: var(--ds-text-primary); }
 
-.sess-hist-group { padding: 6px 14px 2px; }
-.sess-hist-role { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
-.sess-hist-who { color: var(--ds-text-secondary); }
-.sess-hist-group.role-user .sess-hist-who { color: var(--ds-accent-green-soft); }
-.sess-hist-group.role-assistant .sess-hist-who { color: var(--ds-accent-blue); }
-.sess-hist-when { font-size: 10px; color: var(--ds-text-secondary); opacity: 0.7; }
-
-.sess-hist-row { padding: 1px 0 1px 6px; border-left: 2px solid transparent; }
-.sess-hist-row.selected { border-left-color: var(--ds-accent-blue); background: var(--ds-selected-bg); }
-.sess-hist-row.is-meta { opacity: 0.6; }
-/* Wrap, never scroll sideways: the body is the only scroll container, and a long
-   command line must not give the page a horizontal scrollbar. */
-.sess-hist-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* An exchange (#704): a prompt, then its folded work and its answers in file order. */
+.sess-hist-exchange { min-width: 0; }
+.sess-hist-exchange + .sess-hist-exchange { margin-top: 24px; }
+.sess-hist-prompt { padding: 8px 12px; background: var(--ds-bg-tertiary); border-left: 3px solid var(--ds-accent-blue); border-radius: 4px; color: var(--ds-text-bright); }
+.sess-hist-prompt-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sess-hist-prompt.is-clamped .sess-hist-prompt-text { max-height: calc(8 * 1.6em); overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }
+.sess-hist-link { margin-right: 10px; padding: 0; background: none; border: none; color: var(--ds-accent-blue); font-family: inherit; font-size: 12px; cursor: pointer; }
+.sess-hist-link:hover { text-decoration: underline; }
+.sess-hist-when { font-size: 11px; color: var(--ds-text-secondary); }
+.sess-hist-answer { margin-top: 10px; }
+.sess-hist-marker { padding: 6px 0; font-size: 12px; font-style: italic; color: var(--ds-text-secondary); }
 .sess-hist-cut { color: var(--ds-accent-orange); font-size: 11px; }
 
-.sess-hist-fold { display: block; }
+.sess-hist-work { margin-top: 6px; }
+.sess-hist-work-body { margin: 2px 0 6px 5px; padding-left: 10px; border-left: 1px solid var(--ds-border); }
+.sess-hist-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .sess-hist-foldline { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 1px 0; background: none; border: none; color: var(--ds-text-secondary); font-family: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .sess-hist-foldline:hover { color: var(--ds-text-primary); }
 .sess-hist-fold.is-error .sess-hist-name { color: var(--ds-accent-red); }
 .sess-hist-glyph { flex: 0 0 auto; width: 12px; text-align: center; }
 .sess-hist-name { flex: 0 0 auto; color: var(--ds-text-primary); }
-.sess-hist-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }
+.sess-hist-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sess-hist-caret { flex: 0 0 auto; opacity: 0.6; }
 .sess-hist-detail { margin: 2px 0 6px 20px; padding: 6px 8px; max-height: 320px; overflow: auto; background: var(--ds-bg-tertiary); border: 1px solid var(--ds-border); border-radius: 4px; font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sess-hist-oneline { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--ds-text-secondary); }
-/* #704: an exchange is a prompt, then its folded work lines and final answers in file order. */
-.sess-hist-exchange { padding: 2px 0 6px; }
-.sess-hist-exchange + .sess-hist-exchange { border-top: 1px solid var(--ds-border); }
-.sess-hist-work { padding: 0 14px 0 20px; }
-.sess-hist-work-body { margin: 2px 0 4px 6px; padding-left: 8px; border-left: 1px solid var(--ds-border); }
-.sess-hist-work-body .sess-hist-group { padding: 4px 0 2px; }
-.sess-hist-group.is-answer .sess-hist-text { color: var(--ds-text-bright); }
-.sess-hist-marker { padding: 2px 14px 2px 20px; font-size: 12px; font-style: italic; color: var(--ds-text-secondary); }
+
+/* Agent markdown (markdown-dom.js). */
+.md { overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md .md-table { margin: 10px 0; }
+.md p, .md blockquote { white-space: pre-wrap; }
+.md ul, .md ol { padding-left: 24px; }
+.md li { margin: 4px 0; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 18px 0 6px; font-size: 15px; line-height: 1.4; color: var(--ds-text-bright); }
+.md h1 { font-size: 18px; }
+.md h2 { font-size: 16px; }
+.md strong { color: var(--ds-text-bright); }
+.md a { color: var(--ds-accent-blue); }
+.md .md-path { text-decoration: underline dotted; }
+.md code { padding: 1px 5px; background: var(--ds-bg-tertiary); border-radius: 4px; font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace; font-size: 0.88em; }
+.md pre { padding: 10px 12px; overflow-x: auto; background: var(--ds-bg-secondary); border: 1px solid var(--ds-border); border-radius: 6px; line-height: 1.5; }
+.md pre code { padding: 0; background: none; }
+.md blockquote { margin-left: 0; margin-right: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--ds-border); color: var(--ds-text-secondary); }
+.md hr { margin: 16px 0; border: none; border-top: 1px solid var(--ds-border); }
+.md img { max-width: 100%; }
+.md-table { overflow-x: auto; }
+.md-table table { border-collapse: collapse; font-size: 13px; }
+.md-table th, .md-table td { padding: 5px 10px; border: 1px solid var(--ds-border); text-align: left; vertical-align: top; overflow-wrap: normal; }
+.md-table th { background: var(--ds-bg-secondary); color: var(--ds-text-bright); }
 
 /* Hash Commands (#) autocomplete */
 .hash-command-popup { position: absolute; bottom: 8px; left: 16px; right: 16px; max-width: 420px; background: var(--ds-bg-secondary); border: 1px solid var(--ds-border); border-radius: 6px; box-shadow: 0 4px 20px var(--ds-shadow); z-index: 200; display: flex; flex-direction: column; font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace; overflow: hidden; }

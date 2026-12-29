@@ -69,7 +69,8 @@ export function createTerminal(container, { cols, rows } = {}) {
   if (term.textarea) term.textarea.setAttribute('autocomplete', 'off');
 
   // Ensure terminal gets focus when clicked
-  container.addEventListener('click', () => term.focus());
+  // Super view's pane sits in here too, and cancels the click that ends a text selection.
+  container.addEventListener('click', (e) => { if (!e.defaultPrevented) term.focus(); });
 
   return { term, fit };
 }

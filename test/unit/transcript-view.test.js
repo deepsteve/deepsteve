@@ -143,6 +143,26 @@ test('bookkeeping record types produce no entries at all', () => {
   assert.strictEqual(stats.dropped, noise.length);
 });
 
+test('a message sent while the agent was working is a prompt, and no other attachment is', () => {
+  // Claude Code records such a message only as an attachment (24 of 24 sampled), so dropping it
+  // leaves the answer to it with no question.
+  const queued = (over, extra = {}) => ({
+    type: 'attachment', uuid: 'q1', timestamp: '2026-12-28T00:00:00Z', ...extra,
+    attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'use port 4000', origin: { kind: 'human' }, ...over },
+  });
+  const [e, ...rest] = run(queued({})).entries;
+  assert.deepStrictEqual(rest, []);
+  assert.deepStrictEqual([e.role, e.kind, e.text, e.meta, e.midTurn, e.uuid], ['user', 'text', 'use port 4000', false, true, 'q1']);
+
+  const dropped = [
+    queued({ origin: { kind: 'task-notification' }, prompt: '<task-notification>' }),
+    queued({ origin: { kind: 'peer' }, isMeta: true }),
+    queued({ origin: undefined }),
+    { type: 'attachment', attachment: { type: 'total_tokens_reminder', text: 'x' } },
+  ];
+  assert.deepStrictEqual(run(...dropped).entries, []);
+});
+
 test('a record type nobody has seen yet is ignored, not rendered', () => {
   const { entries, stats } = run({ type: 'something-invented-in-2027', sessionId: 's' });
   assert.deepStrictEqual(entries, []);
