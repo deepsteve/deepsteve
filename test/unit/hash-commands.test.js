@@ -118,6 +118,18 @@ test('# opens over the suggested next prompt Claude draws after a turn', async (
   assert.deepStrictEqual(calls, [['close']]);
 });
 
+test('opening and closing the palette leaves the terminal container\'s position alone', async () => {
+  // The container is absolute, and a decision pane makes room for itself by raising its `bottom`.
+  // The palette used to leave `position: relative` behind, which ignores `bottom`: every decision
+  // in that tab was then drawn below the window until the page was reloaded.
+  const { key, container } = await setup();
+  key('#');
+  assert.strictEqual(container.children.length, 1, 'the palette opened in the container');
+  assert.strictEqual(container.style.position, undefined);
+  key('\x1b');
+  assert.strictEqual(container.style.position, undefined);
+});
+
 test('#terminal + Enter executes the command', async () => {
   const { calls, key, type } = await setup();
   type('#terminal');

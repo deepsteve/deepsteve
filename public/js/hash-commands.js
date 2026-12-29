@@ -180,10 +180,10 @@ function createPopup() {
   popup.appendChild(inputDisplay);
   popup.appendChild(listEl);
 
-  if (containerEl) {
-    containerEl.style.position = 'relative';
-    containerEl.appendChild(popup);
-  }
+  // The container is already positioned (styles.css), so the popup anchors to it as it is. Never
+  // set a position here: a relative container ignores the `bottom` that makes room for a decision
+  // pane, and the pane then hangs below the window (inline-decisions.js).
+  if (containerEl) containerEl.appendChild(popup);
 }
 
 function destroyPopup() {
