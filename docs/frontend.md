@@ -314,7 +314,7 @@ Tasks is the only one so far. The session icons stay the desktop's own; an app i
 - **Two-tier session storage**: `TabSessions` (sessionStorage) is the authoritative per-tab source that survives page refresh. `SessionStore` (localStorage) is for cross-tab/window coordination (orphan detection, restore modal). **Every mutation of both goes through the single write facade `public/js/session-stores.js` (#385) — `SessionStores.add/remove/rename/reorder` write both stores in one call, so they can't drift; app.js never mutates either store's session list by hand.** `TabSessions` now lives inside that module (unexported), so it can only be written via the facade; reads use `getTabSessions()` / `SessionStore.getWindowSessions()`. The facade owns *dual* writes and *all* `TabSessions` writes (incl. the TabSessions-only `updateId`/`setClaudeSessionId`/`clearTabSessions`/`addTabOnly`); `SessionStore`'s standalone window/pref writes (`addRecentDir`, `touchWindow`, `claimSessions`, dir-picker prefs) have no `TabSessions` twin and stay direct.
 - **Orphan detection**: Uses BroadcastChannel for cross-tab heartbeats. When a new tab opens and finds localStorage windows with no heartbeat response within 1.5s, those sessions are offered for restore.
 - **Per-window view state** goes in `sessionStorage` through `nsKey`, like the excursion stack (`deepsteve-excursion`, #661): it survives a reload, dies with the window, and cannot leak into a second one. The counterpart is `localStorage` for things that are a *preference* rather than a place — which app is open (`deepsteve-active-mod-view`) and which apps you sit in with the chrome gone (`deepsteve-app-quiet`, #662) are browser-wide; where you wandered from one is not.
-- **The projects rail's six keys straddle that line, and which side each falls on is the whole point.** *Place* is per-window: the active project (`deepsteve-context-active`) and its last tab (`deepsteve-context-last-tab`). *Appearance* is a browser-wide preference in `localStorage`: whether the rail is open (`deepsteve-context-sidebar`), how wide it was dragged (`deepsteve-context-width`), whether Archived is expanded (`deepsteve-context-archived`), and whether picking a live project shuts it again (`deepsteve-context-archived-autocollapse`, the Archived header's right-click toggle, default on) — all four through `loadPref`/`savePref` in `context-views.js`, alongside the compact-rail flag that was already there. Appearance has to outlive the window because the daemon opens a **brand-new browser tab at login**, which has no `sessionStorage` at all: a rail stored per-window came back closed after every machine restart, however you had left it. `loadPref` still reads the old `sessionStorage` home as a fallback so a tab open across the upgrade keeps its rail, and `savePref` clears that key only once the `localStorage` write has landed — in a private window it throws, and per-window persistence beats none.
+- **The projects rail's keys straddle that line, and which side each falls on is the whole point.** *Place* is per-window: the active project (`deepsteve-context-active`) and its last tab (`deepsteve-context-last-tab`). *Appearance* is a browser-wide preference in `localStorage`: whether the rail is open (`deepsteve-context-sidebar`), how wide it was dragged (`deepsteve-context-width`), whether Archived is expanded (`deepsteve-context-archived`), whether picking a project outside it shuts it again (`deepsteve-context-archived-autocollapse`, the Archived header's right-click toggle, default on), and the same two for each secondary list (`deepsteve-context-list-open:<list id>`, `deepsteve-context-list-autocollapse:<list id>`) — all through `loadPref`/`savePref` in `context-views.js`, alongside the compact-rail flag that was already there. Appearance has to outlive the window because the daemon opens a **brand-new browser tab at login**, which has no `sessionStorage` at all: a rail stored per-window came back closed after every machine restart, however you had left it. `loadPref` still reads the old `sessionStorage` home as a fallback so a tab open across the upgrade keeps its rail, and `savePref` clears that key only once the `localStorage` write has landed — in a private window it throws, and per-window persistence beats none.
 - **Project views (#726) follow the same line.** The view a window is looking at, per project, is a *place* — `sessionStorage` `deepsteve-project-view` (`{ctxId: slug}`); whether the views bar is expanded is a *preference* — `localStorage` `deepsteve-project-views-bar`. A tab's filings into views (`views: {slug: true|false}`) live on its session-store entry and are written only through `SessionStores.setViews`, so they survive a reload and travel with send-to-window. Last-tab memory keys on `ctxId#slug` for a view and the bare `ctxId` for All. A task board's groups are the daemon's, not the browser's. See [mods.md](mods.md#project-views-726).
 - **An active tab the filter hides is not where you were.** A project or view with no tab of its own leaves the tab you left active behind the empty state, and closing a project's last tab hands "active" to its DOM neighbour — usually the last tab of the project before it in the strip. A *pick* (`selectContext()`, project-views' `selectView()`, both through `applyFilter({ picked: true })`) replaces such a tab from last-tab memory even when the incoming filter shows it, and `restoreSessions()` activates it without the reveal, so a reload keeps the window's project. `revealTabContext()` is not a pick: the tab it re-filters with was hidden a moment ago too, and it is the destination.
 - **Recursive windows (Baby Browser)**: Opening DeepSteve inside its own Baby Browser proxy shares the same origin, so sessionStorage/localStorage/BroadcastChannel would collide. `storage-namespace.js` detects iframe nesting depth and prefixes all keys with `ds{depth}-` (e.g., `ds1-deepsteve`). Depth 0 (top-level) uses no prefix for backward compatibility. Each recursion level gets fully isolated sessions, tabs, and layout state.
@@ -382,6 +382,34 @@ user sees the reviewed page. Because it lives under `public/` it is also served 
 
 **To re-run it:** Settings → Tips → *Take the tour*. There is deliberately no keyboard binding
 and no palette entry, so `shortcuts.js`'s registry and `BUILTIN_COMMANDS` are untouched.
+
+## Project lists in the rail
+
+A project is in exactly one of three places: the main **Projects** list, one **secondary list**, or
+**Archived**. Secondary lists are the user's own named groups, drawn above Archived as the same kind
+of collapsible section (`appendSection()` in `context-views.js` draws both).
+
+- **One place, by construction.** On the server `placeContext()` is the only writer of `archived` and
+  `listId`, so a project can't hold both; on the client `placeOf()` is the only reader. The upsert
+  (`POST /api/contexts`) never reads either field, so an edit can't move a project.
+  `POST /api/contexts/:id/list` takes a list id, or `null` for the main list, and takes the project
+  out of Archived. `POST /api/contexts/:id/archive` takes it out of its list, and unarchiving puts it
+  in the main list.
+- **The lists are `~/.deepsteve/context-lists.json`**, `[{id, name}]` in rail order. They ride beside the
+  projects as `lists` in `GET /api/contexts` and the `contexts` broadcast.
+  `POST /api/context-lists` creates, `POST /api/context-lists/:id` renames, and `DELETE` answers 409
+  unless the list is empty, so deleting a list never moves a project. A stored project naming a list
+  that is gone is archived at load.
+- **In the rail a secondary list behaves as Archived does.** Its projects are out of the ⌘↑/⌘↓ cycle
+  and the new-tab reveal. Shut, the section still lists its projects with open tabs and the one you
+  are in. Auto-collapse is per section. An empty list is still drawn, because it could otherwise be
+  neither filled nor deleted.
+- **Everywhere else it is an ordinary project.** Its `archived` is false, so whatever turns itself off
+  for archived projects (GitHub Webhooks' Work, capability upkeep) keeps running for one in a
+  secondary list.
+- **Menus:** right-click the Projects header, the All row or the rail's empty space for **New project
+  list…**, a project for **Move to…**, and a list's header for **Rename…** and **Delete**. Dragging
+  only sorts within a list.
 
 ## The built-in Deep Steve project (#696)
 

@@ -1257,6 +1257,182 @@ test('which project you are in stays per-window', async () => {
     'the seeded browser-wide value is neither read nor written — it is not a preference');
 });
 
+// --------------------------------------------------------- secondary project lists
+// User-made groups between the main list and Archived, which behave as Archived does. A
+// project is in one place only. Literals, because moving a project mutates its object.
+
+const LISTS = () => [{ id: 'l1', name: 'Someday' }, { id: 'l2', name: 'Clients' }];
+const listedContexts = () => [
+  { id: 'ctxa', name: 'Alpha', dirs: ['/repo/a'] },
+  { id: 'ctxb', name: 'Beta', dirs: ['/repo/b'], listId: 'l1' },
+  { id: 'ctxc', name: 'Gamma', dirs: ['/tmp/gamma'], listId: 'l1' },
+  { id: 'ctxd', name: 'Delta', dirs: ['/tmp/delta'], archived: true },
+];
+const labelOf = (row) => row.children.find(c => c.className === 'context-row-label')?.textContent;
+const lastMenu = () => createdEls.filter(el => el.className.includes('context-row-menu')).pop();
+const menuLabels = (menu) => menu.children.map(i => i.textContent);
+const rightClick = (el) => { el.listeners.contextmenu({ preventDefault: () => {}, clientX: 0, clientY: 0 }); return lastMenu(); };
+const sectionNamed = (rail, name) =>
+  railChildren(rail, 'context-section-toggle').find(t => t.children[0].textContent === name);
+// Every project in the rail with every section open → { section: [names] }.
+const railMap = (rail) => {
+  const out = {};
+  let at = 'Projects';
+  for (const el of rail.children) {
+    const cls = el.className.split(' ');
+    if (cls.includes('context-section-toggle')) { at = el.children[0].textContent; out[at] = []; }
+    else if (cls.includes('context-list')) out[at] = el.children.map(labelOf).filter(n => n && n !== 'All');
+  }
+  return out;
+};
+const openAll = (rail) => {
+  for (const name of railChildren(rail, 'context-section-toggle').map(t => t.children[0].textContent)) {
+    const t = sectionNamed(rail, name);
+    if (!t.className.split(' ').includes('open')) t.onclick();
+  }
+};
+async function setupLists({ contexts = listedContexts(), lists = LISTS(), ...rest } = {}) {
+  const h = await setup({ contexts, ...rest });
+  h.mod.setContexts(contexts, lists);
+  h.toggle.listeners.click();
+  return h;
+}
+const rowNamed = (rail, name) => rail.children
+  .filter(el => el.className.split(' ').includes('context-list'))
+  .flatMap(el => el.children).find(r => labelOf(r) === name);
+
+test('secondary lists are drawn above Archived, each project in exactly one place', async () => {
+  const { rail } = await setupLists();
+  assert.deepStrictEqual(railChildren(rail, 'context-section-toggle').map(t => t.children.map(c => c.textContent)),
+    [['Someday', '2', ''], ['Clients', '0', ''], ['Archived', '1', '']], 'an empty list is still drawn');
+  assert.deepStrictEqual(railMap(rail), { Projects: ['Alpha'], Someday: [], Clients: [], Archived: [] }, 'shut');
+  openAll(rail);
+  assert.deepStrictEqual(railMap(rail), { Projects: ['Alpha'], Someday: ['Beta', 'Gamma'], Clients: [], Archived: ['Delta'] });
+});
+
+test('a project naming a list that is gone is drawn under Archived, never nowhere', async () => {
+  const { rail } = await setupLists({ contexts: [{ id: 'ctxa', name: 'Alpha', dirs: ['/repo/a'], listId: 'nope' }], lists: [] });
+  openAll(rail);
+  assert.deepStrictEqual(railMap(rail), { Projects: [], Archived: ['Alpha'] });
+});
+
+test('shut, a secondary list shows its projects with open tabs and the one you are in', async () => {
+  const { mod, rail } = await setupLists({ tabs: { t1: '/repo/b' } });
+  mod.setActiveContext('ctxa');
+  assert.deepStrictEqual(railMap(rail).Someday, ['Beta']);
+  mod.setActiveContext('ctxc');
+  assert.deepStrictEqual(railMap(rail).Someday, ['Beta', 'Gamma']);
+});
+
+test('⌘↑/↓ and the new-tab reveal skip projects in a secondary list, as they skip archived ones', async () => {
+  const { mod, pressKey, openNewTab } = await setupLists();
+  pressKey({ metaKey: true, code: 'ArrowDown' });
+  assert.strictEqual(mod.getActiveContextId(), 'ctxa');
+  pressKey({ metaKey: true, code: 'ArrowDown' });
+  assert.strictEqual(mod.getActiveContextId(), null, 'Alpha is the only one in the main list');
+
+  mod.setActiveContext('ctxa');
+  openNewTab('t9', '/repo/b/sub');
+  assert.strictEqual(mod.getActiveContextId(), null, 'reveals as All');
+});
+
+test('auto-collapse is per section: a pick shuts the open sections the project is not in', async () => {
+  const { mod, rail } = await setupLists();
+  const isOpen = (name) => sectionNamed(rail, name).className.split(' ').includes('open');
+  openAll(rail);
+  mod.setActiveContext('ctxb');
+  assert.deepStrictEqual([isOpen('Someday'), isOpen('Archived')], [true, false]);
+  assert.strictEqual(localMap.get('deepsteve-context-list-open:l1'), '1');
+
+  const auto = rightClick(sectionNamed(rail, 'Someday')).children.find(i => i.textContent === '✓ Auto-collapse');
+  auto.onclick();
+  assert.strictEqual(localMap.get('deepsteve-context-list-autocollapse:l1'), '0');
+  mod.setActiveContext('ctxa');
+  assert.strictEqual(isOpen('Someday'), true, 'off for this list, so it stays open');
+});
+
+test('Move to… lists every place with the current one ticked, and moves out of the old one', async () => {
+  const { rail } = await setupLists();
+  openAll(rail);
+  const openMove = (name) => {
+    rightClick(rowNamed(rail, name)).children.find(i => i.textContent === 'Move to…').onclick();
+    return lastMenu();
+  };
+  assert.deepStrictEqual(menuLabels(openMove('Beta')),
+    ['   Projects', '✓ Someday', '   Clients', '   Archived', '', 'New project list…']);
+
+  const pick = async (name, place) => (await captureFetches(async () => {
+    openMove(name).children.find(i => i.textContent.trim() === place).onclick();
+  })).map(c => [c.url, JSON.parse(c.opts.body)]);
+
+  assert.deepStrictEqual(await pick('Beta', 'Clients'), [['/api/contexts/ctxb/list', { listId: 'l2' }]]);
+  assert.deepStrictEqual(await pick('Delta', 'Someday'), [['/api/contexts/ctxd/list', { listId: 'l1' }]]);
+  assert.deepStrictEqual(await pick('Gamma', 'Archived'), [['/api/contexts/ctxc/archive', { archived: true }]]);
+  assert.deepStrictEqual(railMap(rail), { Projects: ['Alpha'], Someday: ['Delta'], Clients: ['Beta'], Archived: ['Gamma'] });
+  assert.deepStrictEqual(await pick('Gamma', 'Projects'), [['/api/contexts/ctxc/list', { listId: null }]]);
+  assert.deepStrictEqual(railMap(rail), { Projects: ['Alpha', 'Gamma'], Someday: ['Delta'], Clients: ['Beta'] });
+});
+
+test('moving the project you are in to a list keeps you in it', async () => {
+  const { mod, rail } = await setupLists();
+  mod.setActiveContext('ctxa');
+  rightClick(rowNamed(rail, 'Alpha')).children.find(i => i.textContent === 'Move to…').onclick();
+  lastMenu().children.find(i => i.textContent.trim() === 'Clients').onclick();
+  assert.strictEqual(mod.getActiveContextId(), 'ctxa');
+  assert.deepStrictEqual(railMap(rail).Clients, ['Alpha'], 'listed though the section is shut');
+});
+
+test('New project list… from the header makes one; from Move to… it also moves the project in', async () => {
+  const { rail } = await setupLists({ lists: [] , contexts: [{ id: 'ctxa', name: 'Alpha', dirs: ['/repo/a'] }] });
+  const calls = [];
+  const made = [];
+  const realFetch = globalThis.fetch;
+  globalThis.prompt = () => ' Later ';
+  globalThis.fetch = async (url, opts) => {
+    calls.push([opts.method, url, JSON.parse(opts.body)]);
+    if (url === '/api/context-lists') made.push({ id: `n${made.length + 1}`, name: JSON.parse(opts.body).name });
+    return { ok: true, json: async () => ({ list: made.at(-1), lists: [...made] }) };
+  };
+  try {
+    headerMenuFor(rail).children.find(i => i.textContent === 'New project list…').onclick();
+    await new Promise(r => setImmediate(r));
+    assert.deepStrictEqual(calls, [['POST', '/api/context-lists', { name: 'Later' }]]);
+    assert.deepStrictEqual(railMap(rail), { Projects: ['Alpha'], Later: [] });
+
+    rightClick(rowNamed(rail, 'Alpha')).children.find(i => i.textContent === 'Move to…').onclick();
+    lastMenu().children.find(i => i.textContent === 'New project list…').onclick();
+    await new Promise(r => setImmediate(r));
+    assert.deepStrictEqual(calls.at(-1), ['POST', '/api/contexts/ctxa/list', { listId: 'n2' }]);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.prompt;
+  }
+});
+
+test('only an empty list can be deleted; Archived has neither Rename nor Delete', async () => {
+  const { rail } = await setupLists();
+  const del = (name) => rightClick(sectionNamed(rail, name)).children.find(i => i.textContent === 'Delete');
+  assert.strictEqual(del('Someday').onclick, null, 'two projects are in it');
+  assert.strictEqual(del('Someday').title, 'Move its projects out first');
+  const calls = await captureFetches(async () => { del('Clients').onclick(); });
+  assert.deepStrictEqual(calls.map(c => [c.opts.method, c.url]), [['DELETE', '/api/context-lists/l2']]);
+  assert.deepStrictEqual(menuLabels(rightClick(sectionNamed(rail, 'Archived'))), ['✓ Auto-collapse']);
+});
+
+test('the rail\'s empty space answers right-click with the Projects menu; rows keep their own', async () => {
+  const { rail } = await setupLists();
+  const press = (closest, defaultPrevented = false) => {
+    let prevented = false;
+    const before = createdEls.length;
+    rail.listeners.contextmenu({ target: { closest: () => closest }, defaultPrevented, preventDefault: () => { prevented = true; }, clientX: 0, clientY: 0 });
+    return prevented && createdEls.length > before;
+  };
+  assert.strictEqual(press(null), true);
+  assert.deepStrictEqual(menuLabels(lastMenu()).slice(0, 2), ['New project', 'New project list…']);
+  assert.strictEqual(press({}), false, 'a row, a header or the Apps block');
+  assert.strictEqual(press(null, true), false, 'something already answered it');
+});
+
 // ------------------------------------------- the built-in Deep Steve project (#696)
 // A server-seeded project the rail treats slightly differently: it archives with the same
 // Archive/Unarchive wording as any project (#709) but has no Delete, the section header and
@@ -1373,7 +1549,7 @@ test('with no built-in project, neither menu invents one (#696)', async () => {
   const { rail, toggle } = await setup({ contexts: [{ id: 'ctxa', name: 'Alpha', dirs: ['/repo/a'] }] });
   toggle.listeners.click();
 
-  assert.deepStrictEqual(headerMenuFor(rail).children.map(i => i.textContent), ['New project']);
+  assert.deepStrictEqual(headerMenuFor(rail).children.map(i => i.textContent), ['New project', 'New project list…']);
 });
 
 test('the header menu archives the built-in through the shared archive route (#696)', async () => {

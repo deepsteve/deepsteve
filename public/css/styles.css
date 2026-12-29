@@ -2703,30 +2703,35 @@ kbd {
   box-shadow: inset 0 0 0 2px var(--ds-accent-blue);
 }
 .context-row.has-new .context-row-new { display: inline-block; }
-/* Archived contexts (#601): a header like Apps and Projects (count, then a chevron) and,
-   below it, either every archived project (open) or only the one you are in (shut). The
-   rows reuse .context-row wholesale (icon, count, right-click menu, drag). */
-/* margin-top:auto moves here (from .context-add) whenever the section exists, so the
-   archived block sits directly above "+ New context" at the foot of the rail instead
-   of floating under the list. The sibling rule drops .context-add's own auto margin —
-   two auto margins would split the free space and re-open the gap. */
-.context-archived-toggle { margin-top: auto; display: flex; align-items: center; gap: 6px; padding: 10px var(--ds-rail-content-x) 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--ds-text-secondary); cursor: pointer; user-select: none; }
-.context-archived-toggle ~ .context-add { margin-top: 0; }
-.context-archived-toggle:hover { color: var(--ds-text-primary); }
-.context-archived-count { letter-spacing: 0; font-variant-numeric: tabular-nums; opacity: 0.75; }
-.context-archived-chevron { margin-left: auto; margin-right: 2px; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.15s; }
-.context-archived-toggle.open .context-archived-chevron { transform: rotate(45deg); }
-.context-archived-list { padding-top: 0; }
-.context-archived-list > .context-row.active:not(.project-mod-row)::before { content: ''; position: absolute; left: 2px; top: 50%; height: 14px; margin-top: -7px; width: 3px; border-radius: 2px; background: var(--ds-accent-blue); }
-/* Open, the archived projects read as a tier below the live ones: each row dimmed but the one
-   you are in. */
-.context-archived-list.open > .context-row:not(.project-mod-row):not(.active):not(:hover) { opacity: 0.6; }
+/* The collapsible sections: the secondary project lists, then Archived (#601). Each is a
+   header like Apps and Projects (count, then a chevron) and, below it, either every project in
+   it (open) or only the ones in use (shut). The rows reuse .context-row wholesale (icon,
+   count, right-click menu, drag). */
+/* margin-top:auto moves here (from .context-add) whenever a section exists, so the sections
+   sit directly above "+ New context" at the foot of the rail instead of floating under the
+   list. Only the first one takes it — two auto margins would split the free space and re-open
+   the gap — so the sibling rule drops it from the sections after it and from .context-add. */
+.context-section-toggle { margin-top: auto; display: flex; align-items: center; gap: 6px; padding: 10px var(--ds-rail-content-x) 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--ds-text-secondary); cursor: pointer; user-select: none; }
+.context-section-toggle ~ .context-section-toggle,
+.context-section-toggle ~ .context-add { margin-top: 0; }
+.context-section-toggle:hover { color: var(--ds-text-primary); }
+/* A list's name is the user's, so it can be too long for the rail. */
+.context-section-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-section-count { letter-spacing: 0; font-variant-numeric: tabular-nums; opacity: 0.75; }
+.context-section-chevron { margin-left: auto; margin-right: 2px; flex-shrink: 0; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.15s; }
+.context-section-toggle.open .context-section-chevron { transform: rotate(45deg); }
+.context-section-list { padding-top: 0; }
+.context-section-list > .context-row.active:not(.project-mod-row)::before { content: ''; position: absolute; left: 2px; top: 50%; height: 14px; margin-top: -7px; width: 3px; border-radius: 2px; background: var(--ds-accent-blue); }
+/* Open, these projects read as a tier below the main list: each row dimmed but the one you
+   are in. */
+.context-section-list.open > .context-row:not(.project-mod-row):not(.active):not(:hover) { opacity: 0.6; }
+.context-section-empty { padding: 4px var(--ds-rail-content-x) 8px; font-size: 12px; color: var(--ds-text-secondary); opacity: 0.7; }
 
 /* Same radius-derived inset + rounding as .context-list/.context-row above (#577), so the
    full-width hover/active fill can't spill past the rail's rounded bezel (#602). It matters
    most in the collapsed rail, where .context-hint is hidden and this is the LAST child —
    flush against both bottom corners. margin-inline (not the `margin` shorthand): margin-top
-   is load-bearing (auto here, 0 via the .context-archived-toggle sibling rule). All three
+   is load-bearing (auto here, 0 via the .context-section-toggle sibling rule). All three
    values are 0 in the square default theme, so nothing moves there. */
 .context-add { margin-top: auto; margin-inline: calc(var(--ds-context-radius) / 3); margin-bottom: calc(var(--ds-context-radius) / 6); border-radius: calc(var(--ds-context-radius) / 2); padding: 9px 12px; cursor: pointer; color: var(--ds-accent-green-soft); font-size: 13px; border-top: 1px solid var(--ds-border); display: flex; align-items: center; gap: 6px; }
 .context-add:hover { background: var(--ds-bg-tertiary); }
@@ -2785,8 +2790,8 @@ kbd {
    out and "+ New context" shrinks to a centred +, but every hit target survives. */
 #context-rail.collapsed .context-rail-header,
 #context-rail.collapsed .context-hint,
-#context-rail.collapsed .context-archived-toggle,
-#context-rail.collapsed .context-archived-list { display: none; }
+#context-rail.collapsed .context-section-toggle,
+#context-rail.collapsed .context-section-list { display: none; }
 
 /* Keep the base (radius-derived) .context-list inset when collapsed too, so the
    selected/hover/pressed background stays inside the rounded bezel (#577). It's 0

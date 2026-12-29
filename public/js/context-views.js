@@ -36,6 +36,10 @@
  * right-click menu. Scheduled Tasks still sees them, so a dormant
  * project's tasks keep firing.
  *
+ * SECONDARY LISTS are user-made groups between the main list and Archived, and the rail
+ * treats them exactly as it treats Archived. A project is in one place only: the main list,
+ * one secondary list (`listId`), or Archived. placeOf() is the one reader of that.
+ *
  * Self-contained module following the cmd-tab-switch.js / command-palette.js
  * pattern: init(callbacks), setEnabled(val), plus applyFilter()/
  * requestNewTabInContext() for app.js to call.
@@ -73,17 +77,22 @@ const SIDEBAR_KEY = nsKey('deepsteve-context-sidebar'); // localStorage: open st
 const LAST_TAB_KEY = nsKey('deepsteve-context-last-tab'); // sessionStorage: { [contextId]: tabId } (per window, #541)
 const WIDTH_KEY = nsKey('deepsteve-context-width');     // localStorage: rail width in px (per browser, #569)
 const ARCHIVED_KEY = nsKey('deepsteve-context-archived'); // localStorage: archived section expanded (per browser, #601)
-const AUTO_COLLAPSE_KEY = nsKey('deepsteve-context-archived-autocollapse'); // localStorage: picking a live project shuts Archived (per browser)
+const AUTO_COLLAPSE_KEY = nsKey('deepsteve-context-archived-autocollapse'); // localStorage: picking a project outside Archived shuts it (per browser)
+const LIST_OPEN_KEY = nsKey('deepsteve-context-list-open');                 // localStorage: the same two for a secondary list,
+const LIST_AUTO_COLLAPSE_KEY = nsKey('deepsteve-context-list-autocollapse'); // …each suffixed ':<list id>'
 
 let enabled = true;
 let contexts = [];          // [{ id, name, dirs: [] }]
+let lists = [];             // secondary project lists [{ id, name }], in rail order
 let activeContextId = null; // null = view all
 let lastTabByContext = {};  // { contextId: tabId } — last tab viewed while that context was active (#541)
 let sidebarOpen = false;
 let railSuppressed = false; // excursion chrome (#661) — deliberately NEVER persisted
 let railQuiet = false;      // quiet mode (#662) — a MIRROR; mod-manager owns and persists it
-let archivedOpen = false;   // archived section expanded in the rail (#601)
-let archivedAutoCollapse = true; // picking a live project shuts the archived section
+// The collapsible sections' two preferences, by place (a list id, or ARCHIVED), read from
+// storage the first time each is asked for.
+const sectionOpen = new Map();
+const sectionAutoCollapse = new Map();
 let cmdChordArmed = false;  // true between a Cmd+P press and the Cmd release — see onKeyDown
 
 let cb = {};       // callbacks injected by app.js
@@ -102,7 +111,7 @@ let ruleTitleEl = null; // #context-rule-title — dashed ruled variant of the s
 function fetchContexts() {
   fetch('/api/contexts')
     .then(r => r.json())
-    .then(d => setContexts(d.contexts || []))
+    .then(d => setContexts(d.contexts || [], d.lists || []))
     .catch(() => {});
 }
 // Persist a single upsert / delete to the server. The server broadcasts the new
@@ -150,7 +159,7 @@ function deleteContext(ctx) {
 // context that's no longer in the list.
 function archiveContext(ctx, archived) {
   const local = contexts.find(c => c.id === ctx.id);
-  if (local) local.archived = !!archived;
+  if (local) { local.archived = !!archived; local.listId = null; }
   if (archived && activeContextId === ctx.id) {
     activeContextId = null;
     saveActive();
@@ -159,6 +168,52 @@ function archiveContext(ctx, archived) {
   setArchivedOnServer(ctx.id, !!archived);
   applyFilter();
 }
+// Move a project to a secondary list, or (null) to the main one, out of wherever it was.
+// Unlike archiving, this keeps you in it if you were: filing a project is not leaving it, and
+// a shut section still lists the project you are in.
+function moveToList(ctx, listId) {
+  const local = contexts.find(c => c.id === ctx.id);
+  if (local) { local.archived = false; local.listId = listId; }
+  fetch('/api/contexts/' + encodeURIComponent(ctx.id) + '/list', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ listId }),
+  }).catch(() => {});
+  applyFilter();
+}
+// Create, rename or delete a secondary list. Not optimistic: the server mints the id, and it
+// refuses to delete a list that another window has just put a project in.
+async function changeLists(method, url, body) {
+  try {
+    const r = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    lists = d.lists;
+    renderRail();
+    return d;
+  } catch (e) {
+    showToast(`Couldn’t change the project lists — ${e.message}`);
+    return null;
+  }
+}
+/** Ask for a name and make a list; with `ctx`, move that project into it. */
+async function createList(ctx = null) {
+  const name = (prompt('Name the new project list.') || '').trim();
+  if (!name) return;
+  const d = await changeLists('POST', '/api/context-lists', { name });
+  if (d && ctx) moveToList(ctx, d.list.id);
+}
+function renameList(list) {
+  const name = (prompt('Rename project list', list.name) || '').trim();
+  if (name && name !== list.name) changeLists('POST', '/api/context-lists/' + encodeURIComponent(list.id), { name });
+}
+function deleteList(list) {
+  changeLists('DELETE', '/api/context-lists/' + encodeURIComponent(list.id));
+}
 function loadActive() {
   return sessionStorage.getItem(ACTIVE_KEY) || null;
 }
@@ -166,7 +221,7 @@ function saveActive() {
   if (activeContextId) sessionStorage.setItem(ACTIVE_KEY, activeContextId);
   else sessionStorage.removeItem(ACTIVE_KEY);
 }
-// The rail-appearance preferences (open, width, archived disclosure, auto-collapse) go through
+// The rail-appearance preferences (open, width, each section's disclosure and auto-collapse) go through
 // this pair. Reads adopt a value left in the old sessionStorage home so an already-open
 // tab keeps what it had, and the legacy key is dropped only once the localStorage write
 // has actually landed — in a private window localStorage throws, and per-window
@@ -192,19 +247,26 @@ function loadSidebar() {
 function saveSidebar() {
   savePref(SIDEBAR_KEY, sidebarOpen ? '1' : '0');
 }
-// Archived section open/closed — part of how the rail looks, so it rides along (#601).
-function loadArchivedOpen() {
-  return loadPref(ARCHIVED_KEY) === '1';
+// A section's open/closed state — part of how the rail looks, so it rides along (#601).
+const sectionKey = (place, archivedKey, listKey) => (place === ARCHIVED ? archivedKey : `${listKey}:${place}`);
+function isSectionOpen(place) {
+  if (!sectionOpen.has(place)) sectionOpen.set(place, loadPref(sectionKey(place, ARCHIVED_KEY, LIST_OPEN_KEY)) === '1');
+  return sectionOpen.get(place);
 }
-function saveArchivedOpen() {
-  savePref(ARCHIVED_KEY, archivedOpen ? '1' : '0');
+function setSectionOpen(place, open) {
+  sectionOpen.set(place, open);
+  savePref(sectionKey(place, ARCHIVED_KEY, LIST_OPEN_KEY), open ? '1' : '0');
 }
 // Auto-collapse — default ON, so only an explicit '0' turns it off.
-function loadArchivedAutoCollapse() {
-  return loadPref(AUTO_COLLAPSE_KEY) !== '0';
+function autoCollapses(place) {
+  if (!sectionAutoCollapse.has(place)) {
+    sectionAutoCollapse.set(place, loadPref(sectionKey(place, AUTO_COLLAPSE_KEY, LIST_AUTO_COLLAPSE_KEY)) !== '0');
+  }
+  return sectionAutoCollapse.get(place);
 }
-function saveArchivedAutoCollapse() {
-  savePref(AUTO_COLLAPSE_KEY, archivedAutoCollapse ? '1' : '0');
+function setAutoCollapses(place, on) {
+  sectionAutoCollapse.set(place, on);
+  savePref(sectionKey(place, AUTO_COLLAPSE_KEY, LIST_AUTO_COLLAPSE_KEY), on ? '1' : '0');
 }
 // Rail width (#569). Like the vertical-tabs sidebar (#552) the restored value is
 // guarded for SHAPE not size — no Math.max floor — so a width dragged down to the
@@ -269,16 +331,22 @@ export function orderRecentDirsByContext(contextDirs, recentDirs) {
   return { contextGroup, rest };
 }
 
-// The contexts the rail lists, ⌘↑/↓ cycles, and the new-tab auto-reveal (#547) can
-// jump to — i.e. everything except archived ones (#601). Lookups by id
-// (getActiveContext, setActiveContext) still use the full list; an active context
-// that gets archived (here or in another window) is dropped back to "All" by
-// archiveContext / setContexts, so the view never filters to an unlisted row.
-function visibleContexts() {
-  return contexts.filter(c => !c.archived);
+// Where a project is, and it is only ever in one place: null for the main list, a secondary
+// list's id, or ARCHIVED. A project naming a list we don't have is drawn under Archived, as the
+// server would file it, so no project can be missing from the rail.
+const ARCHIVED = 'archived';
+function placeOf(ctx) {
+  if (ctx.archived) return ARCHIVED;
+  if (!ctx.listId) return null;
+  return lists.some(l => l.id === ctx.listId) ? ctx.listId : ARCHIVED;
 }
-function archivedContexts() {
-  return contexts.filter(c => c.archived);
+
+// The contexts in the main list, which are the ones ⌘↑/↓ cycles and the new-tab auto-reveal
+// (#547) can jump to — not those in a secondary list or archived (#601). Lookups by id
+// (getActiveContext, setActiveContext) still use the full list, and a section always lists
+// the project you are in, so the view never filters to an unlisted row.
+function visibleContexts() {
+  return contexts.filter(c => placeOf(c) === null);
 }
 
 // The built-in Deep Steve project (#696) — server-seeded, server-owned. Identified by the
@@ -525,52 +593,11 @@ function renderRail() {
   }
   rail.appendChild(list);
 
-  // Archived section (#601) — a header like Apps and Projects, right above "+ New project",
-  // rendered only when something is archived. Open, it lists every archived context with the
-  // same rows (and the same right-click menu, which offers Unarchive there). Shut, it still
-  // lists every archived context that holds open tabs, and the one you are in: an archived
-  // context can be the active view (picked from this section, or by the Scheduled Tasks
-  // panel), and a tab open in one has to be reachable from its row. Forcing the whole section
-  // open for that put 37 rows on screen.
-  const archived = archivedContexts();
-  if (archived.length) {
-    const toggle = document.createElement('div');
-    toggle.className = 'context-archived-toggle' + (archivedOpen ? ' open' : '');
-    toggle.title = archivedOpen ? 'Hide archived projects' : 'Show archived projects';
-    for (const [cls, text] of [['context-archived-label', 'Archived'], ['context-archived-count', String(archived.length)], ['context-archived-chevron', '']]) {
-      const part = document.createElement('span');
-      part.className = cls;
-      part.textContent = text;
-      toggle.appendChild(part);
-    }
-    // A disclosure toggle, not a pick: it never moves the filter, because the row you are
-    // in stays on screen either way.
-    toggle.onclick = () => {
-      archivedOpen = !archivedOpen;
-      saveArchivedOpen();
-      renderRail();
-    };
-    toggle.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      showArchivedMenu(e.clientX, e.clientY);
-    });
-    rail.appendChild(toggle);
-
-    const shown = archivedOpen ? archived
-      : archived.filter(c => c.id === activeContextId || contextTabCount(c) > 0);
-    if (shown.length) {
-      const archivedList = document.createElement('div');
-      archivedList.className = 'context-list context-archived-list' + (archivedOpen ? ' open' : '');
-      for (const ctx of shown) {
-        archivedList.appendChild(makeRow(ctx.id, ctx.name, projectRowSelected(ctx.id), ctx));
-        // An archived project's mods are drawn only while you are in it: "always show" is for
-        // the projects you work in, and every archived one drawing its chips is what made the
-        // open section run on past the screen.
-        if (ctx.id === activeContextId) appendProjectModRows(archivedList, ctx);
-      }
-      rail.appendChild(archivedList);
-    }
-  }
+  // The collapsible sections, at the foot of the rail: the secondary lists, then Archived
+  // (#601) right above "+ New project". An empty Archived is not drawn; an empty list is, or
+  // it could be neither filled nor deleted.
+  for (const list of lists) appendSection(list.id, list.name, list);
+  if (contexts.some(c => placeOf(c) === ARCHIVED)) appendSection(ARCHIVED, 'Archived', null);
 
   const add = document.createElement('div');
   add.className = 'context-add';
@@ -595,6 +622,62 @@ function renderRail() {
     hint.appendChild(line);
   }
   rail.appendChild(hint);
+}
+
+/**
+ * One collapsible section: a header like Apps and Projects (name, count, chevron), and its
+ * projects as the same rows with the same right-click menu. `list` is null for Archived.
+ *
+ * Shut, it still lists every project of its own that holds open tabs, and the one you are in:
+ * such a project can be the active view (picked from here, or by the Scheduled Tasks panel),
+ * and a tab open in one has to be reachable from its row. Forcing the whole section open for
+ * that put 37 rows on screen.
+ */
+function appendSection(place, name, list) {
+  const open = isSectionOpen(place);
+  const mine = contexts.filter(c => placeOf(c) === place);
+  const kind = list ? 'context-secondary' : 'context-archived';
+
+  const toggle = document.createElement('div');
+  toggle.className = `context-section-toggle ${kind}-toggle` + (open ? ' open' : '');
+  toggle.title = `${open ? 'Hide' : 'Show'} ${list ? name : 'archived projects'}`;
+  for (const [cls, text] of [['context-section-label', name], ['context-section-count', String(mine.length)], ['context-section-chevron', '']]) {
+    const part = document.createElement('span');
+    part.className = cls;
+    part.textContent = text;
+    toggle.appendChild(part);
+  }
+  // A disclosure toggle, not a pick: it never moves the filter, because the row you are
+  // in stays on screen either way.
+  toggle.onclick = () => {
+    setSectionOpen(place, !open);
+    renderRail();
+  };
+  toggle.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    showSectionMenu(e.clientX, e.clientY, place, list);
+  });
+  rail.appendChild(toggle);
+
+  const shown = open ? mine : mine.filter(c => c.id === activeContextId || contextTabCount(c) > 0);
+  if (!shown.length && !open) return;
+  const rows = document.createElement('div');
+  rows.className = `context-list context-section-list ${kind}-list` + (open ? ' open' : '');
+  for (const ctx of shown) {
+    rows.appendChild(makeRow(ctx.id, ctx.name, projectRowSelected(ctx.id), ctx));
+    // The mods of a project in here are drawn only while you are in it: "always show" is for
+    // the projects in the main list, and every archived one drawing its chips is what made
+    // the open section run on past the screen.
+    if (ctx.id === activeContextId) appendProjectModRows(rows, ctx);
+    appendProjectAgentRows(rows, ctx);
+  }
+  if (!shown.length) {
+    const empty = document.createElement('div');
+    empty.className = 'context-section-empty';
+    empty.textContent = 'No projects';
+    rows.appendChild(empty);
+  }
+  rail.appendChild(rows);
 }
 
 /**
@@ -896,6 +979,7 @@ function showRowMenu(x, y, ctx) {
     //
     // The built-in project says the same (#709). It once read "Hide"/"Show" (#696), but
     // the item archives it, and it then sits under Archived like any other project.
+    addRowMenuItem(menu, 'Move to…', () => showMoveMenu(x, y, ctx));
     addRowMenuItem(menu, ctx.archived ? 'Unarchive' : 'Archive',
       () => archiveContext(ctx, !ctx.archived));
     // Compact view (#646) — the same per-browser toggle the mod rows' own right-click
@@ -937,6 +1021,7 @@ function showRowMenu(x, y, ctx) {
  */
 function addProjectsSectionItems(menu) {
   addRowMenuItem(menu, 'New project', () => openContextEditor(null));
+  addRowMenuItem(menu, 'New project list…', () => createList());
   // The built-in project's archive/unarchive, reachable without having to find its row —
   // which is the point when it is archived and the row is inside a collapsed Archived
   // section. The label names the project because this menu belongs to no row.
@@ -957,19 +1042,45 @@ function showHeaderMenu(x, y) {
   presentRowMenu(menu, x, y);
 }
 
-/**
- * The "Archived" header's own menu: the auto-collapse toggle. On, picking a live project (or
- * All) shuts an open Archived section — see collapseArchivedOnPick. A per-browser preference,
- * like the section's open state it governs.
- */
-function showArchivedMenu(x, y) {
+/** A project row's "Move to…": every place a project can be, the one it is in ticked. */
+function showMoveMenu(x, y, ctx) {
   hideRowMenu();
   const menu = document.createElement('div');
   menu.className = 'context-menu context-row-menu';
-  addRowMenuItem(menu, `${archivedAutoCollapse ? '✓ ' : '   '}Auto-collapse`, () => {
-    archivedAutoCollapse = !archivedAutoCollapse;
-    saveArchivedAutoCollapse();
-  });
+  const here = placeOf(ctx);
+  const add = (place, name, move) =>
+    addRowMenuItem(menu, `${here === place ? '✓ ' : '   '}${name}`, () => { if (here !== place) move(); });
+  add(null, 'Projects', () => moveToList(ctx, null));
+  for (const list of lists) add(list.id, list.name, () => moveToList(ctx, list.id));
+  add(ARCHIVED, 'Archived', () => archiveContext(ctx, true));
+  addRowMenuSeparator(menu);
+  addRowMenuItem(menu, 'New project list…', () => createList(ctx));
+  presentRowMenu(menu, x, y);
+}
+
+/**
+ * A section header's own menu: the auto-collapse toggle, and for a secondary list (`list`)
+ * Rename and Delete. On, auto-collapse shuts the open section when you pick a project outside
+ * it — see collapseSectionsOnPick. A per-browser preference, like the open state it governs.
+ */
+function showSectionMenu(x, y, place, list) {
+  hideRowMenu();
+  const menu = document.createElement('div');
+  menu.className = 'context-menu context-row-menu';
+  if (list) addRowMenuItem(menu, 'Rename…', () => renameList(list));
+  const auto = autoCollapses(place);
+  addRowMenuItem(menu, `${auto ? '✓ ' : '   '}Auto-collapse`, () => setAutoCollapses(place, !auto));
+  if (list) {
+    addRowMenuSeparator(menu);
+    if (contexts.some(c => placeOf(c) === place)) {
+      const item = addRowMenuItem(menu, 'Delete', () => {});
+      item.classList.add('disabled');
+      item.title = 'Move its projects out first';
+      item.onclick = null;
+    } else {
+      addRowMenuItem(menu, 'Delete', () => deleteList(list), 'var(--ds-accent-red)');
+    }
+  }
   presentRowMenu(menu, x, y);
 }
 
@@ -1283,9 +1394,9 @@ function endRowDrag() {
   const byId = new Map(contexts.map(c => [c.id, c]));
   const listOrder = [...list.querySelectorAll('.context-row')]
     .map(r => r.dataset.contextId).filter(id => id && byId.has(id));
-  // The rail can render TWO lists (main + archived, #601) and a drag only reorders
+  // The rail renders several lists (main, secondary, archived) and a drag only reorders
   // within one of them. Splice the dragged list's new sequence back into the slots
-  // its members already occupied in the full array, so the other list's contexts
+  // its members already occupied in the full array, so the other lists' contexts
   // keep their positions instead of being dropped / shoved to the end.
   const inList = new Set(listOrder);
   let i = 0;
@@ -1303,7 +1414,7 @@ function endRowDrag() {
 // before this, an app stayed fullscreen whenever the filter had no tab to snap-switch to.
 function selectContext(id, { forLayout = false } = {}) {
   ModManager.leaveForProject();
-  collapseArchivedOnPick(id);
+  collapseSectionsOnPick(id);
   applyContext(id, { picked: true });
   // Last, after the filter has settled and any snap-switch is done: picking a project is the way
   // back to its regular view, so one showing its desktop stops (project-layout.js). Not for the
@@ -1311,16 +1422,17 @@ function selectContext(id, { forLayout = false } = {}) {
   if (!forLayout) cb.onContextPicked?.(id);
 }
 
-// Auto-collapse (the Archived header's right-click toggle, default on): picking a live project,
-// or All, shuts an open Archived section back to its shut form — which still lists every
-// archived project holding open tabs, so nothing you are using leaves the rail. Picking an
-// archived project leaves it open. Only picks reach this, never revealTabContext: following
-// the screen is not choosing to leave the archive. applyContext's re-render draws the result.
-function collapseArchivedOnPick(id) {
-  if (!archivedOpen || !archivedAutoCollapse) return;
-  if (id && contexts.find(c => c.id === id)?.archived) return;
-  archivedOpen = false;
-  saveArchivedOpen();
+// Auto-collapse (a section header's right-click toggle, default on): picking a project outside
+// an open section, or All, shuts it back to its shut form — which still lists every project of
+// its own holding open tabs, so nothing you are using leaves the rail. Picking a project inside
+// it leaves it open. Only picks reach this, never revealTabContext: following the screen is not
+// choosing to leave the section. applyContext's re-render draws the result.
+function collapseSectionsOnPick(id) {
+  const ctx = id ? contexts.find(c => c.id === id) : null;
+  const picked = ctx ? placeOf(ctx) : null;
+  for (const place of [...lists.map(l => l.id), ARCHIVED]) {
+    if (place !== picked && isSectionOpen(place) && autoCollapses(place)) setSectionOpen(place, false);
+  }
 }
 
 // Set the active project WITHOUT touching the view slot — for the paths that follow the
@@ -1410,7 +1522,8 @@ export function revealTabContext(tabId) {
     }
     return;
   }
-  // Archived contexts (#601) are not a jump target — a tab in one reveals as "All".
+  // Only the main list is a jump target: a tab in an archived project (#601), or one in a
+  // secondary list, reveals as "All".
   const match = visibleContexts().find(c => tabInContext(cwd, c));
   // The destination's view is settled BEFORE applyContext() filters, for the same reason: a
   // view it remembers that doesn't hold this tab would snap straight away from it (#726).
@@ -2325,8 +2438,8 @@ export function init(callbacks) {
   // showModView()'s _applyQuietChrome() for the other — and both run after this does.
   railSuppressed = false;
   railQuiet = false;
-  archivedOpen = loadArchivedOpen();
-  archivedAutoCollapse = loadArchivedAutoCollapse();
+  sectionOpen.clear();
+  sectionAutoCollapse.clear();
   lastTabByContext = loadLastTabs(); // stale tab ids are validated at restore time (#541)
 
   toggleBtn = document.getElementById('context-toggle');
@@ -2361,6 +2474,13 @@ export function init(callbacks) {
   // tabs. #app-main wraps the tabs + content column; the rail sits before it.
   rail = document.createElement('div');
   rail.id = 'context-rail';
+  // The rail's empty space and its foot answer right-click with the Projects header's menu.
+  // Rows and headers have their own, and the Apps block is not about projects.
+  rail.addEventListener('contextmenu', (e) => {
+    if (e.defaultPrevented || e.target.closest('.context-row, .context-rail-header, .app-list')) return;
+    e.preventDefault();
+    showHeaderMenu(e.clientX, e.clientY);
+  });
   const appContainer = document.getElementById('app-container');
   const appMain = document.getElementById('app-main');
   if (appContainer && appMain) appContainer.insertBefore(rail, appMain);
@@ -2408,10 +2528,11 @@ export function init(callbacks) {
   fetchContexts(); // seed definitions from the server (single source of truth)
 }
 
-// Called by app.js when the server pushes the full context list (initial load +
-// every 'contexts' broadcast). Re-validates the active id and re-filters.
-export function setContexts(list) {
+// Called by app.js when the server pushes the full context list and the secondary lists
+// (initial load + every 'contexts' broadcast). Re-validates the active id and re-filters.
+export function setContexts(list, secondaryLists) {
   contexts = Array.isArray(list) ? list : [];
+  if (Array.isArray(secondaryLists)) lists = secondaryLists;
   // Only a DELETED context drops the view back to "All". An archived one (#601) may
   // still be the active view — selected from the rail's archived section or by the
   // Scheduled Tasks panel — and renderRail keeps its section expanded so it's visible.

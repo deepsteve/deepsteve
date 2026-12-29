@@ -2416,7 +2416,7 @@ function createSession(cwd, existingId = null, isNew = false, opts = {}) {
         refreshScheduledHistory();
       } else if (msg.type === 'contexts') {
         // Unified groups (#526): update the tab-strip rail and any panel subscribers.
-        applyServerContexts(msg.contexts);
+        applyServerContexts(msg.contexts, msg.lists);
         ModManager.notifyContextsChanged(msg.contexts);
         // A rename/archive/reorder changes the run-history grid's row hierarchy,
         // not just its cells — so it needs this branch too (#633).
@@ -6083,7 +6083,7 @@ async function init() {
       if (msg.type === 'settings') applySettings(msg);
       if (msg.type === 'skills-changed') ModManager.handleSkillsChanged(msg.enabledSkills);
       if (msg.type === 'contexts') {
-        applyServerContexts(msg.contexts);
+        applyServerContexts(msg.contexts, msg.lists);
         ModManager.notifyContextsChanged(msg.contexts);
         ProjectMods.refresh();   // a project's folders decide which repos' mods exist (#703)
         ProjectViews.refresh();  // …and which repos' views (#726)

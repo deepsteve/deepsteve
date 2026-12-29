@@ -494,6 +494,8 @@ const SCREENSHOTS_DIR = path.join(DS_DIR, 'screenshots');
 const TIMELAPSE_DIR = path.join(DS_DIR, 'timelapse');
 const SETTINGS_FILE = path.join(DS_DIR, 'settings.json');
 const CONTEXTS_FILE = path.join(DS_DIR, 'contexts.json');
+// The rail's secondary project lists, [{ id, name }]. A project names the one it is in (`listId`).
+const CONTEXT_LISTS_FILE = path.join(DS_DIR, 'context-lists.json');
 // Per-context uploaded icon images (#579): <contextId>.png / .svg. Emoji icons still
 // ride contexts.json (the `icon` string); an uploaded image sets `iconImage` (the ext).
 const ICONS_DIR = path.join(DS_DIR, 'icons');
@@ -4072,6 +4074,51 @@ function pathInside(p, dir) {
   return p === base || p.startsWith(base + '/');
 }
 
+// Secondary project lists: the collapsible groups the rail draws between the main list and
+// Archived. A project is in exactly one of the three — `archived: true`, or a `listId`, or
+// neither (the main list) — and never two, because placeContext() is the only writer of both.
+let contextLists = [];
+
+function saveContextLists() {
+  try {
+    fs.mkdirSync(path.dirname(CONTEXT_LISTS_FILE), { recursive: true });
+    const tmp = CONTEXT_LISTS_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(contextLists, null, 2));
+    fs.renameSync(tmp, CONTEXT_LISTS_FILE);
+  } catch (e) {
+    console.error('Failed to save project lists:', e.message);
+  }
+}
+
+function loadContextLists() {
+  try {
+    if (!fs.existsSync(CONTEXT_LISTS_FILE)) return;
+    const v = JSON.parse(fs.readFileSync(CONTEXT_LISTS_FILE, 'utf8'));
+    contextLists = (Array.isArray(v) ? v : [])
+      .filter(l => l && l.id && typeof l.name === 'string')
+      .map(l => ({ id: String(l.id), name: l.name }));
+  } catch (e) {
+    console.error('Failed to load project lists:', e.message);
+  }
+}
+
+/** Put a project in Archived, in one secondary list, or (neither) in the main list. */
+function placeContext(ctx, { archived = false, listId = null } = {}) {
+  ctx.archived = archived;
+  ctx.listId = archived ? null : listId;
+}
+
+// A stored row's place. Archived is where a project goes when it is in no list, so one naming
+// a list that no longer exists lands there, where the rail still shows it.
+function storedPlace(c) {
+  const listId = typeof c.listId === 'string' && c.listId ? c.listId : null;
+  const lost = !!listId && !contextLists.some(l => l.id === listId);
+  if (lost && c.archived !== true) log(`[project-lists] "${c.name}" was in a list that is gone; archived it`);
+  const place = {};
+  placeContext(place, { archived: c.archived === true || lost, listId });
+  return place;
+}
+
 function saveContexts() {
   try {
     fs.mkdirSync(path.dirname(CONTEXTS_FILE), { recursive: true });
@@ -4100,7 +4147,7 @@ function loadContexts() {
       const v = JSON.parse(fs.readFileSync(CONTEXTS_FILE, 'utf8'));
       contexts = (Array.isArray(v) ? v : [])
         .filter(c => c && typeof c.name === 'string')
-        .map(c => ({ id: c.id || genContextId(), name: c.name, dirs: Array.isArray(c.dirs) ? c.dirs.filter(Boolean) : [], icon: typeof c.icon === 'string' ? c.icon : '', iconImage: (c.iconImage === 'png' || c.iconImage === 'svg') ? c.iconImage : '', archived: c.archived === true, alwaysShowMods: c.alwaysShowMods !== false, builtin: c.builtin === true, welcomedAt: Number(c.welcomedAt) || 0, pipeline: issuePipeline.normalizePipeline(c.pipeline, { level: 'project' }), claudeLoginId: cleanClaudeLoginId(c.claudeLoginId) }));
+        .map(c => ({ id: c.id || genContextId(), name: c.name, dirs: Array.isArray(c.dirs) ? c.dirs.filter(Boolean) : [], icon: typeof c.icon === 'string' ? c.icon : '', iconImage: (c.iconImage === 'png' || c.iconImage === 'svg') ? c.iconImage : '', ...storedPlace(c), alwaysShowMods: c.alwaysShowMods !== false, builtin: c.builtin === true, welcomedAt: Number(c.welcomedAt) || 0, pipeline: issuePipeline.normalizePipeline(c.pipeline, { level: 'project' }), claudeLoginId: cleanClaudeLoginId(c.claudeLoginId) }));
       return;
     }
   } catch (e) {
@@ -4173,13 +4220,14 @@ function seedDeepsteveContext() {
   const dir = deepsteveProjectDir();
   contexts.unshift({
     id: DEEPSTEVE_CONTEXT_ID, name: DEEPSTEVE_CONTEXT_NAME, dirs: [dir],
-    icon: '', iconImage, archived: false, alwaysShowMods: true,
+    icon: '', iconImage, archived: false, listId: null, alwaysShowMods: true,
     builtin: true, welcomedAt: 0, pipeline: null, claudeLoginId: null,
   });
   saveContexts();
   log(`[deepsteve-project] seeded the built-in project at ${dir}`);
 }
 
+loadContextLists();   // first: loadContexts() checks each project's list against it
 loadContexts();
 // Outside loadContexts() on purpose: that function returns early from inside its try when
 // contexts.json exists, so one call here is what covers the loaded, migrated and
@@ -4196,7 +4244,7 @@ const capabilities = createCapabilities({
 });
 
 function broadcastContexts() {
-  const msg = JSON.stringify({ type: 'contexts', contexts });
+  const msg = JSON.stringify({ type: 'contexts', contexts, lists: contextLists });
   for (const client of wss.clients) {
     if (client.readyState === 1) client.send(msg);
   }
@@ -7054,7 +7102,7 @@ app.post('/api/git-roots', express.json(), (req, res) => {
 // --- Contexts (#526): the unified grouping shared by the Context View and the
 // Scheduled Tasks panel. Upsert is keyed by `id` (client-generated on create so
 // the creating window can focus it immediately). ---
-app.get('/api/contexts', (req, res) => res.json({ contexts }));
+app.get('/api/contexts', (req, res) => res.json({ contexts, lists: contextLists }));
 
 app.post('/api/contexts', (req, res) => {
   const b = req.body || {};
@@ -7074,7 +7122,8 @@ app.post('/api/contexts', (req, res) => {
   if (icon) { if (iconImage) removeIconFiles(id); iconImage = ''; }
   // `archived` (#601) is owned solely by POST /api/contexts/:id/archive — a name/dirs
   // edit from the editor modal must never resurrect an archived context (same reason
-  // the icon is preserved above).
+  // the icon is preserved above). `listId` is the same, owned by that route and
+  // POST /api/contexts/:id/list.
   // `alwaysShowMods` (#647) is owned solely by POST /api/contexts/:id/always-show-mods,
   // for the same reason `archived` is: a name/dirs edit must not reset a display choice.
   // New projects start with it ON — a project mod is a dashboard, and the whole point of
@@ -7097,7 +7146,7 @@ app.post('/api/contexts', (req, res) => {
     log(`[claude-logins] project "${name}" now uses ${to} (new and resumed sessions; running ones keep theirs)`);
   }
   if (existing) { existing.name = name; existing.dirs = dirs; existing.icon = icon; existing.iconImage = iconImage; existing.claudeLoginId = claudeLoginId; }
-  else contexts.push({ id, name, dirs, icon, iconImage, archived: false, alwaysShowMods: true, builtin: false, welcomedAt: 0, pipeline: null, claudeLoginId });
+  else contexts.push({ id, name, dirs, icon, iconImage, archived: false, listId: null, alwaysShowMods: true, builtin: false, welcomedAt: 0, pipeline: null, claudeLoginId });
   saveContexts();
   broadcastContexts();
   res.json({ contexts });
@@ -7253,10 +7302,63 @@ app.delete('/api/contexts/:id/icon', (req, res) => {
 app.post('/api/contexts/:id/archive', (req, res) => {
   const ctx = contexts.find(c => c.id === req.params.id);
   if (!ctx) return res.status(404).json({ error: 'Project not found' });
-  ctx.archived = req.body?.archived === true;
+  // Archiving takes it out of its list, and unarchiving puts it in the main one. Unarchiving
+  // a project that isn't archived leaves it where it is.
+  const archived = req.body?.archived === true;
+  if (archived || ctx.archived) placeContext(ctx, { archived });
   saveContexts();
   broadcastContexts();
   res.json({ contexts });
+});
+
+// Move a project to a secondary list, or with `listId: null` to the main one. Either takes it
+// out of Archived. Its own route for the reason /archive has one.
+app.post('/api/contexts/:id/list', (req, res) => {
+  const ctx = contexts.find(c => c.id === req.params.id);
+  if (!ctx) return res.status(404).json({ error: 'Project not found' });
+  const listId = req.body?.listId;
+  if (listId !== null && !contextLists.some(l => l.id === listId)) {
+    return res.status(400).json({ error: 'No such project list' });
+  }
+  placeContext(ctx, { listId });
+  saveContexts();
+  broadcastContexts();
+  res.json({ contexts });
+});
+
+// The secondary lists themselves. The rail draws them in this order, above Archived.
+app.post('/api/context-lists', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'List name required' });
+  const list = { id: genContextId(), name };
+  contextLists.push(list);
+  saveContextLists();
+  broadcastContexts();
+  res.json({ list, lists: contextLists });
+});
+
+app.post('/api/context-lists/:id', (req, res) => {
+  const list = contextLists.find(l => l.id === req.params.id);
+  if (!list) return res.status(404).json({ error: 'No such project list' });
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'List name required' });
+  list.name = name;
+  saveContextLists();
+  broadcastContexts();
+  res.json({ list, lists: contextLists });
+});
+
+// Only an empty list can be deleted, so deleting one never moves a project.
+app.delete('/api/context-lists/:id', (req, res) => {
+  const list = contextLists.find(l => l.id === req.params.id);
+  if (!list) return res.status(404).json({ error: 'No such project list' });
+  if (contexts.some(c => c.listId === list.id)) {
+    return res.status(409).json({ error: `"${list.name}" still has projects in it. Move them out first.` });
+  }
+  contextLists = contextLists.filter(l => l !== list);
+  saveContextLists();
+  broadcastContexts();
+  res.json({ deleted: list.id, lists: contextLists });
 });
 
 // Always show this project's mods (#647). Off, a project's mod rows are drawn in the
