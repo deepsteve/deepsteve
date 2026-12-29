@@ -5229,7 +5229,7 @@ const BUILTIN_COMMANDS = [
   { id: 'overview-mode', type: 'builtin', name: 'Overview Mode', description: 'Show all terminals at once' },
   { id: 'shortcuts-help', type: 'builtin', name: 'Keyboard Shortcuts', description: 'Show all keyboard shortcuts' },
   { id: 'restore-sessions', type: 'builtin', name: 'Restore Sessions', description: 'Recover sessions from closed windows and tombstones' },
-  { id: 'history', type: 'builtin', name: 'History', description: "Scroll this tab's transcript" },
+  { id: 'history', type: 'builtin', name: 'Super view', description: "This tab's prompts and answers, instead of the terminal" },
   // #688. Meaningful only on a worktree tab, and the client filters it out on any other
   // rather than the server doing it: this list is fetched once when the palette opens and
   // is not per-session, while which tab is active changes under it.

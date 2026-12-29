@@ -174,7 +174,7 @@ test('the item sits in its own group, between Send to Window and Fork tab', asyn
     '&nbsp;&nbsp; Autopilot',
     '---',
     'Fork tab',
-    'History…',
+    'Super view',
     'Close tab',
     '---',
     'Reopen closed tab',
@@ -248,7 +248,7 @@ test('on a worktree tab both items share one group, Merge below Autopilot', asyn
     '&nbsp;&nbsp; Merge…',
     '---',
     'Fork tab',
-    'History…',
+    'Super view',
     'Close tab',
     '---',
     'Reopen closed tab',
@@ -433,7 +433,7 @@ test('showTabMenu opens the tab\'s own menu, only what is about the session, wit
     '&nbsp;&nbsp; Autopilot',
     '---',
     'Fork tab',
-    'History…',
+    'Super view',
     'Close tab',
   ], 'the session alone: no Views (the project\'s), no Reopen closed tab (the bar\'s), no separator left hanging');
   menu.children.find((c) => labelOf(c) === 'Rename').onclick();

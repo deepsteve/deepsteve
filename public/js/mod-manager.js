@@ -3689,7 +3689,7 @@ function _injectBridgeAPI(iframeEl, modId, tabInstanceId, owner = modId) {
     // here, alongside the bridge, on the same reach that makes the bridge possible at all. The
     // `load` listeners that call us are not `{ once: true }`, so a reassigned src re-wraps.
     wrapRealmFetch(iframeEl.contentWindow, `mod:${modId}`);
-    // Same reach, same reason: the host's ⌘H listener is on the top document, and a keystroke
+    // Same reach, same reason: the host's ⌘S/⌘H listener is on the top document, and a keystroke
     // in here that nobody claims hides the browser instead (#704).
     claimHistoryKey(iframeEl.contentWindow);
     iframeEl.contentWindow.deepsteve = {

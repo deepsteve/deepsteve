@@ -3239,7 +3239,7 @@ function createDisplayTab(id, name, opts = {}) {
   // window got at startup, or a 401 here is invisible and unhealed (#675). Display tabs get no
   // bridge injection, so unlike mod and project-mod iframes this is their only hookup. Not
   // `{ once: true }` — an updated display tab reloads by reassigning src.
-  // ⌘H is claimed on the same hookup: a keystroke in here never reaches the top document, and
+  // ⌘S and ⌘H are claimed on the same hookup: a keystroke in here never reaches the top document, and
   // unclaimed it hides the browser (#704).
   iframe.addEventListener('load', () => {
     wrapRealmFetch(iframe.contentWindow, `display-tab:${id}`);
@@ -6257,7 +6257,7 @@ async function init() {
     restoreSessions: () => reopenSessionRestore(),
     // Only meaningful on an agent tab; on any other the glyph is absent too, so
     // the palette entry quietly does nothing rather than opening an empty pane.
-    // ⌘H shares the rule, which is why it lives in session-history.js.
+    // ⌘S shares the rule, which is why it lives in session-history.js.
     toggleHistory: () => SessionHistory.toggleActive(),
     // #688. The predicate is what keeps the entry out of the list on a tab it cannot
     // apply to; the action re-reads the session rather than trusting it, since the
@@ -6308,7 +6308,7 @@ async function init() {
   initTimecardPresence({ windowId: getWindowId() });
 
   // The transcript pane (#672). Opened from the tab's ⧗, its right-click menu,
-  // the palette, or ⌘H (#704), whose registry entry and handler live in
+  // the palette, or ⌘S (⌘H too, #704), whose registry entry and handler live in
   // session-history.js.
   SessionHistory.init({
     getSession: (id) => sessions.get(id) || null,

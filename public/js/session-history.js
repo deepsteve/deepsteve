@@ -1,5 +1,7 @@
 /**
- * History — scroll an agent tab's Claude Code transcript (#672).
+ * Super view — an agent tab read as prompt → answer instead of as a terminal. Built on
+ * History (#672), which is still the name in this file: it scrolls the tab's Claude Code
+ * transcript.
  *
  * An agent tab cannot have a scrollbar. Claude Code repaints inside its own
  * alternate screen, so tmux history and xterm scrollback are both 0 rows and no
@@ -46,16 +48,17 @@ const ANCHOR_SEARCH_PAGES = 5;
 
 const TAIL_POLL_MS = 2000;
 
-// ⌘H (#704). Claimed on EVERY tab, not only the ones with a History: macOS gives
-// ⌘H to the browser's Hide item, and Firefox skips that item only when the page
-// called preventDefault. A press on a terminal tab is therefore a no-op rather
-// than the whole browser vanishing. Strict modifiers keep Ctrl+H — backspace, to a
+// ⌘S, and ⌘H (#704) from when this was History. Claimed on EVERY tab, not only the ones
+// with a transcript: the browser gives ⌘S to Save Page and macOS gives ⌘H to Hide, and
+// Firefox skips those items only when the page called preventDefault. A press on a
+// terminal tab is therefore a no-op rather than a save dialog or the whole browser
+// vanishing. Strict modifiers keep Ctrl+S and Ctrl+H — flow control and backspace, to a
 // terminal — reaching the PTY.
 const matchesHistory = register({
   id: 'session-history',
   group: 'Terminal',
-  description: 'Toggle History: each prompt and its final answers (agent tabs)',
-  shortcut: 'Meta+h',
+  description: 'Toggle Super view: each prompt and its final answers (agent tabs)',
+  shortcut: ['Meta+s', 'Meta+h'],
 });
 
 let callbacks = {};
@@ -506,7 +509,7 @@ function stopPolling(p) {
 // -------------------------------------------------------------------- keyboard
 
 function onKeyDown(e) {
-  // ⌘H before the focus gate below: it has to close a pane that does not hold
+  // ⌘S before the focus gate below: it has to close a pane that does not hold
   // focus, and it has to be claimed on a tab that has no pane at all.
   if (matchesHistory(e)) {
     e.preventDefault();
@@ -536,11 +539,12 @@ function onKeyDown(e) {
 }
 
 /**
- * Claim ⌘H inside a same-origin iframe (a mod, a project mod, a display tab).
+ * Claim ⌘S and ⌘H inside a same-origin iframe (a mod, a project mod, a display tab).
  *
  * A keystroke in an iframe never reaches the listener init() puts on the top
- * document, so without this ⌘H hides the browser whenever an App or a display tab
- * has focus. The claim does nothing else: none of those tabs has a History.
+ * document, so without this ⌘S opens a save dialog, and ⌘H hides the browser, whenever an
+ * App or a display tab has focus. The claim only prevents the default, so an App with a
+ * ⌘S of its own (Steveonardo saves its canvas) still gets the key.
  * Called on every `load`, beside wrapRealmFetch, because a reloaded page is a new
  * realm with no listener on it.
  */
@@ -707,7 +711,7 @@ function renderHeader(p) {
 
   const title = document.createElement('span');
   title.className = 'sess-hist-title';
-  title.textContent = 'History';
+  title.textContent = 'Super view';
   h.appendChild(title);
 
   const sub = document.createElement('span');
@@ -736,7 +740,7 @@ function renderHeader(p) {
     if (p.showMeta) meta.classList.add('on');
     h.appendChild(meta);
   }
-  h.appendChild(button('✕', 'Close (⌘H or Esc)', () => close(p.id)));
+  h.appendChild(button('✕', 'Close (⌘S or Esc)', () => close(p.id)));
 }
 
 function button(glyph, label, onClick) {

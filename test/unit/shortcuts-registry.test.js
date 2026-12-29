@@ -173,7 +173,7 @@ test('the default shortcuts render as expected', async () => {
   assert.deepStrictEqual(find(all, 'overview-mode').keys, ['⌘O']);
   assert.deepStrictEqual(find(all, 'terminal-search').keys, ['⌘F']);
   assert.deepStrictEqual(find(all, 'context-panel').keys, ['⌘P']);
-  assert.deepStrictEqual(find(all, 'session-history').keys, ['⌘H']);
+  assert.deepStrictEqual(find(all, 'session-history').keys, ['⌘S', '⌘H']);
   assert.deepStrictEqual(find(all, 'terminal-shift-enter').keys, ['⇧↩']);
   assert.deepStrictEqual(find(all, 'terminal-word-motion').keys, ['⌥←', '⌥→']);
 });
@@ -259,11 +259,12 @@ test('⌘F opens terminal search but Ctrl+F is left alone for the PTY', async ()
   assert.strictEqual(opened, 1, '⌘F must open search');
 });
 
-// ------------------------------------------------ ⌘H claims the key everywhere (#704)
+// ------------------------------------------- ⌘S and ⌘H are claimed everywhere (#704)
 //
-// macOS gives ⌘H to the browser's Hide item, and Firefox skips that item only when the
-// page called preventDefault. So the claim cannot depend on there being a History to
-// open: a press on a terminal or display tab must be a no-op, not the browser vanishing.
+// The browser gives ⌘S to Save Page and macOS gives ⌘H to Hide, and Firefox skips those
+// items only when the page called preventDefault. So the claim cannot depend on there being
+// a transcript to open: a press on a terminal or display tab must be a no-op, not a save
+// dialog or the browser vanishing.
 
 // Fire one keydown at `handlers`, reporting whether anything called preventDefault.
 function prevented(handlers, props) {
@@ -273,7 +274,7 @@ function prevented(handlers, props) {
   return hit;
 }
 
-test('⌘H is claimed on a tab with no History, and Ctrl+H is left for the PTY', async () => {
+test('⌘S and ⌘H are claimed on a tab with no transcript, and Ctrl+S/Ctrl+H are left for the PTY', async () => {
   const { sessionHistory } = await loadAll();
   keydownHandlers.length = 0;
   let asked = 0;
@@ -283,18 +284,21 @@ test('⌘H is claimed on a tab with no History, and Ctrl+H is left for the PTY',
   });
   assert.ok(keydownHandlers.length > 0, 'init must install a keydown listener');
 
-  assert.strictEqual(prevented(keydownHandlers, { key: 'h', metaKey: true }), true,
-    '⌘H must preventDefault even when there is nothing to open');
-  assert.ok(asked > 0, 'the press still looked at the active tab');
-  assert.strictEqual(sessionHistory.isOpen('display-1'), false, 'a non-agent tab gets no pane');
+  for (const key of ['s', 'h']) {
+    asked = 0;
+    assert.strictEqual(prevented(keydownHandlers, { key, metaKey: true }), true,
+      `⌘${key} must preventDefault even when there is nothing to open`);
+    assert.ok(asked > 0, 'the press still looked at the active tab');
+    assert.strictEqual(sessionHistory.isOpen('display-1'), false, 'a non-agent tab gets no pane');
 
-  assert.strictEqual(prevented(keydownHandlers, { key: 'h', ctrlKey: true }), false,
-    'Ctrl+H is backspace in a terminal and must reach the PTY');
-  assert.strictEqual(prevented(keydownHandlers, { key: 'h', metaKey: true, shiftKey: true }), false,
-    'strict modifiers: ⌘⇧H is not ⌘H');
+    assert.strictEqual(prevented(keydownHandlers, { key, ctrlKey: true }), false,
+      `Ctrl+${key} belongs to the terminal and must reach the PTY`);
+    assert.strictEqual(prevented(keydownHandlers, { key, metaKey: true, shiftKey: true }), false,
+      `strict modifiers: ⌘⇧${key} is not ⌘${key}`);
+  }
 });
 
-test('⌘H is claimed inside an iframe realm too, and nothing else is', async () => {
+test('⌘S and ⌘H are claimed inside an iframe realm too, and nothing else is', async () => {
   // A keystroke in a mod or display-tab iframe never reaches the top document's listener.
   const { sessionHistory } = await loadAll();
   const added = [];
@@ -302,8 +306,9 @@ test('⌘H is claimed inside an iframe realm too, and nothing else is', async ()
   assert.deepStrictEqual(added.map(a => [a.type, a.capture]), [['keydown', true]]);
 
   const handlers = added.map(a => a.fn);
+  assert.strictEqual(prevented(handlers, { key: 's', metaKey: true }), true);
   assert.strictEqual(prevented(handlers, { key: 'h', metaKey: true }), true);
   assert.strictEqual(prevented(handlers, { key: 'h' }), false, "a bare h is the app's own letter");
-  assert.strictEqual(prevented(handlers, { key: 'k', metaKey: true }), false, 'only ⌘H is claimed');
+  assert.strictEqual(prevented(handlers, { key: 'k', metaKey: true }), false, 'only ⌘S and ⌘H are claimed');
   assert.doesNotThrow(() => sessionHistory.claimHistoryKey(null), 'a gone frame must not throw');
 });

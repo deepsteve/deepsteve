@@ -222,7 +222,7 @@ function showContextMenu(x, y, sessionId, callbacks, { sessionOnly = false } = {
   historyEl.className = 'context-menu-item';
   const hasHistory = document.getElementById('tab-' + sessionId)?.classList.contains('has-history');
   if (!hasHistory) historyEl.classList.add('disabled');
-  historyEl.textContent = 'History…';
+  historyEl.textContent = 'Super view';
   historyEl.onclick = () => {
     if (!hasHistory) return;
     hideContextMenu();
@@ -642,7 +642,7 @@ const TAB_INNER_HTML = `
       <span class="tab-label"></span>
       <span class="tab-asking" aria-label="Asking">?</span>
       <span class="tab-merge-block" aria-label="Merge blocked">&#9888;</span>
-      <span class="tab-history" aria-label="History">&#10711;</span>
+      <span class="tab-history" aria-label="Super view">&#10711;</span>
       <span class="close">&#10005;</span>
     `;
 

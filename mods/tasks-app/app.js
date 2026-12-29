@@ -276,9 +276,9 @@ async function pollViews() {
 function wireViewFrame() {
   const win = $('view-frame').contentWindow;
   if (!win) return;
-  // The host's ⌘H guard (#704) covers the app's window, not a frame nested inside it.
+  // The host's ⌘S/⌘H guard (#704) covers the app's window, not a frame nested inside it.
   win.addEventListener('keydown', (e) => {
-    if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'h') e.preventDefault();
+    if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && ['s', 'h'].includes(e.key.toLowerCase())) e.preventDefault();
   }, true);
   win.addEventListener('keydown', onKey);
 }
