@@ -286,6 +286,43 @@ test('byte sizes read the way a person would say them', async () => {
   assert.strictEqual(formatBytes(139426503), '133.0 MB');
 });
 
+test('a tool call opens to its arguments as lines, not the JSON it was sent as', async () => {
+  const { toolInputText } = await load();
+  assert.strictEqual(
+    toolInputText(entry({ input: JSON.stringify({ command: 'git status', description: 'Show the tree', timeout: 5000 }) })),
+    'command: git status\ndescription: Show the tree\ntimeout: 5000');
+  assert.strictEqual(
+    toolInputText(entry({ input: JSON.stringify({ file_path: '/repo/a.js', new_string: 'one\ntwo' }) })),
+    'file_path: /repo/a.js\nnew_string:\none\ntwo', 'a value of several lines starts on its own line');
+  // Clipped at TOOL_INPUT_LIMIT the JSON no longer parses. What there is still shows.
+  assert.strictEqual(toolInputText(entry({ input: '{"command":"very long comm' })), '{"command":"very long comm');
+  assert.strictEqual(toolInputText(entry({ input: JSON.stringify({}) })), '');
+  assert.strictEqual(toolInputText(entry({})), '');
+});
+
+test('a path inside the session folder is shown without the folder', async () => {
+  const { withinFolder } = await load();
+  assert.strictEqual(withinFolder('/repo/public/js/app.js', '/repo'), 'public/js/app.js');
+  assert.strictEqual(withinFolder('/repo/public/js/app.js', '/repo/'), 'public/js/app.js');
+  assert.strictEqual(withinFolder('/repository/app.js', '/repo'), '/repository/app.js', 'a folder that only shares a prefix');
+  assert.strictEqual(withinFolder('/etc/hosts', '/repo'), '/etc/hosts');
+  assert.strictEqual(withinFolder('git status', '/repo'), 'git status');
+  assert.strictEqual(withinFolder('/repo/a.js', undefined), '/repo/a.js');
+  assert.strictEqual(withinFolder('/repo/a.js', '/'), '/repo/a.js', 'the root folder strips nothing');
+});
+
+test('a prompt from another day says which day', async () => {
+  const { formatWhen } = await load();
+  const now = new Date(2027, 0, 1, 15, 0).getTime();
+  const time = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const today = new Date(2027, 0, 1, 9, 12);
+  const earlier = new Date(2026, 11, 28, 21, 38);
+  assert.strictEqual(formatWhen(today.toISOString(), now), time(today));
+  assert.strictEqual(formatWhen(earlier.toISOString(), now),
+    `${earlier.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time(earlier)}`);
+  assert.strictEqual(formatWhen('not a date', now), '');
+});
+
 // --------------------------------------------------- which tabs are in Super view
 //
 // getSession answers nothing here, so no pane is built: what is checked is the record.

@@ -2243,74 +2243,133 @@ kbd {
    show below it. z-index is above the ⌘F bar (10) and below the reconnect overlay (24), the
    drop zone (50) and the reload overlay (100).
 
+   IT IS SET ON THE TERMINAL'S GRID, so the pane and the input box under it read as one page.
+   session-history.js measures the terminal and writes --sv-left (where its first column is),
+   --sv-cell and --sv-row (one cell), --sv-edge (from its last column to the right edge) and
+   --sv-mono / --sv-mono-size (its font). Every row is two columns: a mark in the terminal's
+   first two cells (❯ for a prompt, a dot for an answer, + for a line that opens), then the
+   text, which starts where Claude Code starts its own. Prompts are in the terminal's font and
+   as wide as the terminal; answers are prose, held to --sv-measure, and only their tables and
+   code run wider. There is no border at the bottom: the input box's own rule is the edge.
+
    Every colour is a --ds-* var so the shipped themes restyle it, and nothing is told apart by hue
-   alone: win-95 collapses several accents onto one navy. */
-.sess-hist { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; background: var(--ds-bg-primary); border-bottom: 1px solid var(--ds-border); cursor: auto; }
+   alone: win-95 collapses several accents onto one navy. Tints are the text colour at a few
+   percent, so they darken a light theme and lighten a dark one. */
+.sess-hist, .md { --sv-tint: color-mix(in srgb, var(--ds-text-primary) 7%, transparent); --sv-tint-strong: color-mix(in srgb, var(--ds-text-primary) 13%, transparent); --sv-hairline: color-mix(in srgb, var(--ds-text-primary) 20%, transparent); }
+.sess-hist { --sv-left: 0px; --sv-cell: 8.43px; --sv-row: 17px; --sv-mono: ui-monospace, 'SF Mono', Menlo, monospace; --sv-mono-size: 14px; --sv-gutter: calc(var(--sv-cell) * 2); --sv-measure: 42rem; --sv-edge: 28px; position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; container-type: inline-size; background: var(--ds-bg-primary); cursor: auto; }
 .sess-hist[hidden] { display: none; }
 #terminals.overview-mode .sess-hist { display: none; }
-/* overflow-anchor: the module holds the reading position itself, and two of them fight. */
-.sess-hist-body { position: relative; flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none; font-size: 14px; line-height: 1.6; color: var(--ds-text-primary); }
-.sess-hist-body::-webkit-scrollbar { width: 10px; }
-.sess-hist-body::-webkit-scrollbar-thumb { background: var(--ds-border); border-radius: 5px; }
-.sess-hist-body::-webkit-scrollbar-thumb:hover { background: var(--ds-text-secondary); }
+/* overflow-anchor: the module holds the reading position itself, and two of them fight.
+   The mask lets text leave under the tab strip and the input box instead of being cut by them. */
+.sess-hist-body { position: relative; flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--sv-hairline) transparent; mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent); font-size: 15px; line-height: 1.6; color: var(--ds-text-primary); }
 /* A short conversation sits at the bottom, next to the input box. */
-.sess-hist-column { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: 100%; max-width: 860px; margin: 0 auto; padding: 20px 24px 16px; }
-.sess-hist-latest { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); padding: 3px 12px; background: var(--ds-btn-neutral); border: 1px solid var(--ds-border); border-radius: 12px; box-shadow: 0 2px 8px var(--ds-shadow); color: var(--ds-text-primary); font-family: inherit; font-size: 12px; cursor: pointer; }
-.sess-hist-latest:hover { background: var(--ds-btn-neutral-hover); }
-.sess-hist-latest[hidden] { display: none; }
-.sess-hist-more { align-self: center; margin-bottom: 12px; padding: 2px 12px; background: transparent; border: 1px dashed var(--ds-border); border-radius: 4px; color: var(--ds-text-secondary); font-family: inherit; font-size: 11px; cursor: pointer; }
-.sess-hist-more:hover { border-color: var(--ds-text-secondary); color: var(--ds-text-primary); }
+.sess-hist-column { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: 100%; padding: 22px var(--sv-edge) 16px var(--sv-left); }
+.sess-hist button:focus-visible, .sess-hist a:focus-visible { outline: 2px solid var(--ds-accent-blue); outline-offset: 1px; }
+
+/* A row: the mark, then what it marks. */
+.sess-hist-row { display: grid; grid-template-columns: var(--sv-gutter) minmax(0, var(--sv-measure)); align-items: start; }
+.sess-hist-mark { font: var(--sv-mono-size)/var(--sv-row) var(--sv-mono); user-select: none; }
+.sess-hist-said { min-width: 0; }
 
 /* An exchange (#704): a prompt, then its folded work and its answers in file order. */
 .sess-hist-exchange { min-width: 0; }
-.sess-hist-exchange + .sess-hist-exchange { margin-top: 24px; }
-.sess-hist-prompt { padding: 8px 12px; background: var(--ds-bg-tertiary); border-left: 3px solid var(--ds-accent-blue); border-radius: 4px; color: var(--ds-text-bright); }
-.sess-hist-prompt-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.sess-hist-prompt.is-clamped .sess-hist-prompt-text { max-height: calc(8 * 1.6em); overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }
-.sess-hist-link { margin-right: 10px; padding: 0; background: none; border: none; color: var(--ds-accent-blue); font-family: inherit; font-size: 12px; cursor: pointer; }
-.sess-hist-link:hover { text-decoration: underline; }
-.sess-hist-when { font-size: 11px; color: var(--ds-text-secondary); }
-.sess-hist-answer { margin-top: 10px; }
-.sess-hist-marker { padding: 6px 0; font-size: 12px; font-style: italic; color: var(--ds-text-secondary); }
-.sess-hist-cut { color: var(--ds-accent-orange); font-size: 11px; }
+.sess-hist-exchange + .sess-hist-exchange { margin-top: 30px; }
+.sess-hist-exchange > * + * { margin-top: 8px; }
+/* Two answers in a row are further apart than two paragraphs of one. */
+.sess-hist-exchange > .sess-hist-answer + * { margin-top: 14px; }
+.sess-hist-exchange > .sess-hist-answer + .sess-hist-answer { margin-top: 20px; }
 
-.sess-hist-work { margin-top: 6px; }
-.sess-hist-work-body { margin: 2px 0 6px 5px; padding-left: 10px; border-left: 1px solid var(--ds-border); }
-.sess-hist-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
-.sess-hist-foldline { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 1px 0; background: none; border: none; color: var(--ds-text-secondary); font-family: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.sess-hist-foldline:hover { color: var(--ds-text-primary); }
-.sess-hist-fold.is-error .sess-hist-name { color: var(--ds-accent-red); }
-.sess-hist-glyph { flex: 0 0 auto; width: 12px; text-align: center; }
-.sess-hist-name { flex: 0 0 auto; color: var(--ds-text-primary); }
-.sess-hist-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sess-hist-caret { flex: 0 0 auto; opacity: 0.6; }
-.sess-hist-detail { margin: 2px 0 6px 20px; padding: 6px 8px; max-height: 320px; overflow: auto; background: var(--ds-bg-tertiary); border: 1px solid var(--ds-border); border-radius: 4px; font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.sess-hist-oneline { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--ds-text-secondary); }
+/* Your prompt, as you typed it: the terminal's font, on the terminal's columns. The band runs to
+   both edges of the pane, the way a terminal marks a whole line, and the time sits where the
+   terminal right-aligns its own. */
+.sess-hist-prompt { grid-template-columns: var(--sv-gutter) minmax(0, 1fr) auto; margin: 0 calc(-1 * var(--sv-edge)) 0 calc(-1 * var(--sv-left)); padding: 7px var(--sv-edge) 7px var(--sv-left); background: var(--sv-tint); color: var(--ds-text-bright); font: var(--sv-mono-size)/var(--sv-row) var(--sv-mono); }
+.sess-hist-prompt-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sess-hist-prompt.is-clamped .sess-hist-prompt-text { max-height: calc(8 * var(--sv-row)); overflow: hidden; mask-image: linear-gradient(#000 60%, transparent); }
+.sess-hist-when { margin-left: calc(var(--sv-cell) * 3); color: var(--ds-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; }
+.sess-hist-link { margin-top: 4px; padding: 0; background: none; border: none; color: var(--ds-accent-blue); font: inherit; cursor: pointer; }
+.sess-hist-link:hover { text-decoration: underline; }
+.sess-hist-cut { color: var(--ds-accent-orange); font-size: 12px; }
+
+/* An answer. The dot is where Claude Code puts its own. Prose keeps to the measure; a table or
+   a code block takes the room it needs, up to the edge. */
+.sess-hist-answer { grid-template-columns: var(--sv-gutter) minmax(0, 1fr); }
+.sess-hist-answer .md > * { max-width: var(--sv-measure); }
+.sess-hist-answer .md > pre { box-sizing: border-box; width: fit-content; min-width: min(100%, var(--sv-measure)); max-width: 100%; }
+.sess-hist-answer .md > .md-table { max-width: 100%; }
+.sess-hist-answer > .sess-hist-mark { font: inherit; }
+.sess-hist-answer > .sess-hist-mark::before { content: ''; display: block; width: 7px; height: 7px; margin: 8.5px 0 0 max(0px, (var(--sv-cell) - 7px) / 2); margin-top: calc((1lh - 7px) / 2); border-radius: 50%; background: var(--ds-text-secondary); }
+.sess-hist-marker { color: var(--ds-text-secondary); font-size: 13px; }
+
+/* A line that opens: a stretch of work, and each step inside it. Its mark is + and turns to −,
+   so it is never taken for the ❯ of a prompt. The button is as wide as what it says. */
+.sess-hist-foldline { display: inline-flex; align-items: baseline; box-sizing: border-box; max-width: 100%; padding: 4px 10px 4px 0; background: none; border: 0; border-radius: 4px; color: var(--ds-text-secondary); font: inherit; font-size: 13px; line-height: var(--sv-row); text-align: left; cursor: pointer; }
+.sess-hist-foldline:hover { background: var(--sv-tint); color: var(--ds-text-primary); }
+.sess-hist-foldline > .sess-hist-mark { flex: none; width: var(--sv-gutter); }
+.sess-hist-foldline > .sess-hist-mark::before { content: '+'; }
+.sess-hist-foldline[aria-expanded="true"] > .sess-hist-mark::before { content: '\2212'; }
+.sess-hist-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Opened work hangs off a rule that drops from its mark, one step of the grid further in. */
+.sess-hist-work-body { max-width: calc(var(--sv-gutter) + var(--sv-measure) - var(--sv-cell) / 2); margin: 0 0 4px calc(var(--sv-cell) / 2); padding: 2px 0 2px calc(var(--sv-gutter) - var(--sv-cell) / 2 - 1px); border-left: 1px solid var(--sv-hairline); }
+.sess-hist-step .sess-hist-foldline { display: flex; gap: var(--sv-cell); padding-top: 3px; padding-bottom: 3px; font-family: var(--sv-mono); font-size: 12.5px; }
+.sess-hist-step .sess-hist-foldline > .sess-hist-mark { margin-right: calc(-1 * var(--sv-cell)); }
+.sess-hist-name { flex: none; color: var(--ds-text-primary); }
+.sess-hist-flag { flex: none; color: var(--ds-accent-red); }
+.sess-hist-text, .sess-hist-oneline { padding: 4px 0 4px var(--sv-gutter); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.sess-hist-text { white-space: pre-wrap; }
+.sess-hist-oneline { color: var(--ds-text-secondary); font-size: 13px; }
+.sess-hist-detail { margin: 2px 0 8px var(--sv-gutter); overflow: hidden; background: var(--sv-tint); border-radius: 6px; }
+.sess-hist-detail[hidden] { display: none; }
+.sess-hist-io { margin: 0; padding: 9px 12px; max-height: 300px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--sv-hairline) transparent; font: 12.5px/1.55 var(--sv-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sess-hist-io + .sess-hist-io { border-top: 1px solid var(--sv-hairline); }
+.sess-hist-io.is-input { color: var(--ds-text-secondary); }
+.sess-hist-io.is-failed { box-shadow: inset 2px 0 0 var(--ds-accent-red); }
+.sess-hist-detail.is-prose .sess-hist-io { font: inherit; font-size: 14px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sess-hist-detail > .sess-hist-cut { padding: 0 12px 8px; }
+
+.sess-hist-more { align-self: flex-start; margin: 0 0 18px var(--sv-gutter); padding: 3px 0; background: none; border: 0; color: var(--ds-text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+.sess-hist-more:hover { color: var(--ds-text-primary); text-decoration: underline; }
+.sess-hist-latest { position: absolute; right: 22px; bottom: 14px; display: inline-flex; align-items: center; gap: 7px; padding: 5px 13px 5px 11px; background: var(--ds-bg-secondary); border: 1px solid var(--ds-border); border-radius: 999px; box-shadow: 0 4px 14px var(--ds-shadow); color: var(--ds-text-primary); font-family: inherit; font-size: 12px; line-height: 1.5; cursor: pointer; }
+.sess-hist-latest::before { content: ''; width: 6px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.sess-hist-latest:hover { background: var(--ds-bg-tertiary); color: var(--ds-text-bright); }
+.sess-hist-latest[hidden] { display: none; }
+
+/* A narrow tab has no room for the times. */
+@container (max-width: 520px) {
+  .sess-hist-when { display: none; }
+}
 
 /* Agent markdown (markdown-dom.js). */
 .md { overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
-.md p, .md ul, .md ol, .md blockquote, .md pre, .md .md-table { margin: 10px 0; }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md .md-table { margin: 0.7em 0; }
 .md p, .md blockquote { white-space: pre-wrap; }
-.md ul, .md ol { padding-left: 24px; }
-.md li { margin: 4px 0; }
-.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 18px 0 6px; font-size: 15px; line-height: 1.4; color: var(--ds-text-bright); }
-.md h1 { font-size: 18px; }
-.md h2 { font-size: 16px; }
-.md strong { color: var(--ds-text-bright); }
-.md a { color: var(--ds-accent-blue); }
-.md .md-path { text-decoration: underline dotted; }
-.md code { padding: 1px 5px; background: var(--ds-bg-tertiary); border-radius: 4px; font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace; font-size: 0.88em; }
-.md pre { padding: 10px 12px; overflow-x: auto; background: var(--ds-bg-secondary); border: 1px solid var(--ds-border); border-radius: 6px; line-height: 1.5; }
-.md pre code { padding: 0; background: none; }
-.md blockquote { margin-left: 0; margin-right: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--ds-border); color: var(--ds-text-secondary); }
-.md hr { margin: 16px 0; border: none; border-top: 1px solid var(--ds-border); }
+.md ul { padding-left: 1.3em; }
+.md ol { padding-left: 2em; }
+.md li { margin: 0.3em 0; padding-left: 0.2em; }
+.md li::marker { color: var(--ds-text-secondary); }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 1.6em 0 0.45em; font-size: 1em; font-weight: 650; line-height: 1.3; color: var(--ds-text-bright); }
+.md h1 { font-size: 1.4em; letter-spacing: -0.015em; }
+.md h2 { font-size: 1.2em; letter-spacing: -0.01em; }
+.md strong { font-weight: 650; color: var(--ds-text-bright); }
+.md a { color: var(--ds-accent-blue); text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
+.md a:hover { text-decoration-color: currentColor; }
+.md .md-path { text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+/* clone: a code span that wraps is two whole chips, not one cut in half. */
+.md code { padding: 0.12em 0.36em; background: var(--sv-tint-strong); border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; font-family: var(--sv-mono, ui-monospace, 'SF Mono', Menlo, monospace); font-size: 0.87em; }
+.md pre { padding: 11px 14px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--sv-hairline) transparent; background: var(--sv-tint); border-radius: 6px; font-size: 13px; line-height: 1.55; }
+.md pre code { padding: 0; background: none; font-size: inherit; }
+.md blockquote { margin-left: 0; margin-right: 0; padding-left: 14px; border-left: 2px solid var(--sv-hairline); color: var(--ds-text-secondary); }
+.md hr { margin: 1.4em 0; border: none; border-top: 1px solid var(--sv-hairline); }
 .md img { max-width: 100%; }
-.md-table { overflow-x: auto; }
-.md-table table { border-collapse: collapse; font-size: 13px; }
-.md-table th, .md-table td { padding: 5px 10px; border: 1px solid var(--ds-border); text-align: left; vertical-align: top; overflow-wrap: normal; }
-.md-table th { background: var(--ds-bg-secondary); color: var(--ds-text-bright); }
+/* Rules under the rows and none between the columns, so a table reads along its lines. */
+.md-table { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--sv-hairline) transparent; }
+.md-table table { border-collapse: collapse; font-size: 0.93em; font-variant-numeric: tabular-nums; }
+.md-table th, .md-table td { padding: 6px 22px 6px 0; border-bottom: 1px solid var(--sv-hairline); text-align: left; vertical-align: top; overflow-wrap: normal; }
+.md-table th:last-child, .md-table td:last-child { padding-right: 4px; }
+.md-table th { border-bottom-color: var(--ds-text-secondary); font-weight: 650; color: var(--ds-text-bright); }
+.md-table tbody tr:last-child td { border-bottom: 0; }
 
 /* Hash Commands (#) autocomplete */
 .hash-command-popup { position: absolute; bottom: 8px; left: 16px; right: 16px; max-width: 420px; background: var(--ds-bg-secondary); border: 1px solid var(--ds-border); border-radius: 6px; box-shadow: 0 4px 20px var(--ds-shadow); z-index: 200; display: flex; flex-direction: column; font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace; overflow: hidden; }

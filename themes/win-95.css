@@ -52,6 +52,18 @@
 *:not(.xterm):not(.xterm *) {
   font-family: "Tahoma", "Microsoft Sans Serif", "Arial", sans-serif !important;
 }
+/* Super view shows what the terminal showed. Its prose is chrome; its prompts, marks, tool
+   lines and code keep the terminal's font, as the terminal under it does. */
+.sess-hist .sess-hist-mark,
+.sess-hist .sess-hist-prompt,
+.sess-hist .sess-hist-prompt *,
+.sess-hist .sess-hist-step .sess-hist-foldline,
+.sess-hist .sess-hist-step .sess-hist-foldline *,
+.sess-hist .sess-hist-detail:not(.is-prose) .sess-hist-io,
+.sess-hist .md code,
+.sess-hist .md pre {
+  font-family: var(--sv-mono) !important;
+}
 
 /* ── Teal desktop background ──
  * Body padding creates visible "desktop" around the app window. */

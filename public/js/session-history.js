@@ -19,6 +19,11 @@
  * IT OPENS AT THE BOTTOM and follows the conversation from there. Scroll up and it stays where you
  * put it, until you press Latest or send something.
  *
+ * IT IS SET ON THE TERMINAL'S GRID. Every row has a mark in the terminal's first column and its
+ * text from the third, which is where Claude Code puts them. Your prompts are in the terminal's own
+ * font, so the last one and the input box under it read as one thing; the answers are prose.
+ * alignToTerminal() measures the grid, and the stylesheet does the rest from --sv-* variables.
+ *
  * WHAT IS LOADED is one contiguous byte range of the file: the tail, extended backwards as you
  * scroll up (`?before=`) and forwards by a poll (`?after=`). Every render works out the whole range
  * again, which is what lets a tool_use find its tool_result and an answer find its prompt across a
@@ -237,6 +242,35 @@ export function toolSummary(entry) {
     return Object.keys(input).length ? JSON.stringify(input) : '';
   }
   return typeof input === 'string' ? input : '';
+}
+
+/**
+ * A tool call's arguments as lines to read, not the JSON they were sent as. A value that runs
+ * over several lines starts on a line of its own.
+ */
+export function toolInputText(entry) {
+  let input = null;
+  try { input = JSON.parse(entry.input); } catch { /* clipped mid-JSON: show what there is */ }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return typeof entry.input === 'string' ? entry.input : '';
+  return Object.keys(input).map((key) => {
+    const value = typeof input[key] === 'string' ? input[key] : JSON.stringify(input[key]);
+    return value.includes('\n') ? `${key}:\n${value}` : `${key}: ${value}`;
+  }).join('\n');
+}
+
+/** A path inside the session's folder, without the folder in front of it. */
+export function withinFolder(text, folder) {
+  const root = folder ? `${String(folder).replace(/\/+$/, '')}/` : '';
+  return root.length > 1 && text.startsWith(root) ? text.slice(root.length) : text;
+}
+
+/** "9:12 AM" for today, "Dec 28, 9:12 AM" for any other day. */
+export function formatWhen(ts, now = Date.now()) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === new Date(now).toDateString()) return time;
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
 }
 
 /** "+124 KB" for a clipped field, or '' when nothing was cut. */
@@ -459,6 +493,8 @@ function open(sessionId) {
     follow: true, scrollTop: 0,
     // How tall the pane is, and the height it is waiting to change to. See setHeight().
     height: null, wantHeight: null, heightTimer: null, frame: 0,
+    // The terminal grid the pane was last aligned to. See alignToTerminal().
+    grid: '',
     // key -> { sig, el }: what is drawn, reused until its signature changes. And entry key ->
     // the element that stands for it, which is what the scroll anchor goes by.
     nodes: new Map(), rows: new Map(),
@@ -516,12 +552,38 @@ function measure(p) {
   const screen = p.term?.element?.querySelector('.xterm-screen');
   const box = p.container.getBoundingClientRect();
   if (!screen || !box.height) return p.height || 0;   // hidden: nothing to measure yet
+  const rows = screen.getBoundingClientRect();
+  alignToTerminal(p, rows, box);
   let row = null;
   try { row = inputAreaTop(screenRows(p.term)); } catch { /* a terminal being torn down */ }
   if (row === null) return 0;
-  const rows = screen.getBoundingClientRect();
   const height = Math.round(rows.top - box.top + (row * rows.height) / p.term.rows);
   return height < MIN_HEIGHT_PX ? 0 : height;
+}
+
+/**
+ * Give the stylesheet the terminal's grid: where its first column is, how big a cell is, how far
+ * its last column is from the right edge, and the font it is drawn in. The pane's marks, prompts
+ * and times sit on it (--sv-* in styles.css).
+ */
+function alignToTerminal(p, rows, box) {
+  const { cols, rows: lines, options = {} } = p.term;
+  if (!cols || !lines || !rows.width) return;
+  const cell = rows.width / cols;
+  const left = rows.left - box.left;
+  // Claude Code right-aligns its token count one cell short of the last column. So do the times.
+  const edge = Math.max(0, box.right - rows.right) + cell;
+  const grid = [left, cell, rows.height / lines, edge, options.fontSize, options.fontFamily]
+    .map((v) => (typeof v === 'number' ? v.toFixed(2) : v || '')).join('|');
+  if (grid === p.grid) return;
+  p.grid = grid;
+  const style = p.el.style;
+  style.setProperty('--sv-left', `${left.toFixed(2)}px`);
+  style.setProperty('--sv-cell', `${cell.toFixed(2)}px`);
+  style.setProperty('--sv-row', `${(rows.height / lines).toFixed(2)}px`);
+  style.setProperty('--sv-edge', `${edge.toFixed(2)}px`);
+  if (options.fontSize) style.setProperty('--sv-mono-size', `${options.fontSize}px`);
+  if (options.fontFamily) style.setProperty('--sv-mono', options.fontFamily);
 }
 
 function setHeight(p, height) {
@@ -614,6 +676,16 @@ function button(className, text, title, onClick) {
   return b;
 }
 
+/**
+ * What sits in the terminal's first column: ❯ for you. The stylesheet draws the others: a dot
+ * for an answer, and + or − for a line that opens, from its button's aria-expanded.
+ */
+function mark(text) {
+  const el = h('span', 'sess-hist-mark', text);
+  el.setAttribute('aria-hidden', 'true');
+  return el;
+}
+
 function build(p) {
   const el = p.el = h('div', 'sess-hist');
   el.hidden = true;
@@ -621,7 +693,7 @@ function build(p) {
   p.column = h('div', 'sess-hist-column');
   p.body.append(p.column);
   p.body.addEventListener('scroll', () => onScroll(p));
-  p.latest = button('sess-hist-latest', '↓ Latest', 'Go to the end', () => { p.follow = true; settle(p); });
+  p.latest = button('sess-hist-latest', 'Latest', 'Go to the end', () => { p.follow = true; settle(p); });
   p.latest.hidden = true;
   el.append(p.body, p.latest);
   // A click in the tab focuses the terminal (terminal.js), which would drop a selection made here.
@@ -699,7 +771,7 @@ function render(p) {
   const exchanges = groupByPrompt(p.entries);
   const wanted = exchanges.map((x, i) => renderExchange(p, x, results, exchanges[i + 1])).filter(Boolean);
   p.drawn = wanted.length > 0;
-  if (p.hasOlder) wanted.unshift(node(p, 'older', '', () => button('sess-hist-more', '↑ older', '', () => loadOlder(p))));
+  if (p.hasOlder) wanted.unshift(node(p, 'older', '', () => button('sess-hist-more', 'Show older', '', () => loadOlder(p))));
   const last = exchanges[exchanges.length - 1];
   p.unanswered = !!(last && last.prompt && !last.answered);
 
@@ -727,11 +799,18 @@ function topVisible(p) {
 function unansweredText(p, x, next) {
   if (!x.prompt || x.answered) return '';
   // A message sent while it was working is answered together with the one before it.
-  if (next) return next.prompt && next.prompt.midTurn ? '' : 'no final answer (interrupted)';
+  if (next) return next.prompt && next.prompt.midTurn ? '' : 'Ended without an answer';
   const { waiting, asking } = callbacks.getStatus?.(p.id) || {};
   // The prompt is recorded a moment before the screen reads busy.
   const settled = waiting && !asking && Date.now() - Date.parse(x.prompt.ts || 0) > 10000;
-  return settled ? 'no final answer (interrupted)' : '';
+  return settled ? 'Ended without an answer' : '';
+}
+
+/** A line that is neither yours nor the agent's: why something is missing. */
+function marker(text) {
+  const el = h('div', 'sess-hist-row sess-hist-marker');
+  el.append(mark(''), h('span', '', text));
+  return el;
 }
 
 /**
@@ -750,10 +829,10 @@ function renderExchange(p, x, results, next) {
   if (!x.prompt && p.hasOlder) {
     // The loaded range starts mid-exchange. Its prompt is on an older page, and
     // the next load older re-attaches everything below to it.
-    parts.unshift(node(p, `lead:${x.key}`, '', () => h('div', 'sess-hist-marker', '↑ the prompt for this is further back')));
+    parts.unshift(node(p, `lead:${x.key}`, '', () => marker('The prompt for this is further back')));
   }
   const why = unansweredText(p, x, next);
-  if (why) parts.push(node(p, `why:${x.key}`, why, () => h('div', 'sess-hist-marker', why)));
+  if (why) parts.push(node(p, `why:${x.key}`, why, () => marker(why)));
 
   const el = node(p, `exchange:${x.key}`, '', () => h('div', 'sess-hist-exchange'));
   reconcile(el, parts);
@@ -766,18 +845,26 @@ function renderPrompt(p, e) {
   const long = e.text.length > LONG_PROMPT_CHARS || e.text.split('\n').length > LONG_PROMPT_LINES;
   const isOpen = p.open.has(openKey);
   return node(p, openKey, String(isOpen), () => {
-    const el = h('div', 'sess-hist-prompt');
-    el.append(h('div', 'sess-hist-prompt-text', e.text));
+    const el = h('div', 'sess-hist-row sess-hist-prompt');
+    const said = h('div', 'sess-hist-said');
+    said.append(h('div', 'sess-hist-prompt-text', e.text));
     if (long) {
       if (!isOpen) el.classList.add('is-clamped');
-      el.append(button('sess-hist-link', isOpen ? 'Show less' : 'Show all', '', () => {
+      said.append(button('sess-hist-link', isOpen ? 'Show less' : 'Show all', '', () => {
         if (isOpen) p.open.delete(openKey); else p.open.add(openKey);
         render(p);
       }));
     }
     const cut = truncationNote(e);
-    if (cut && (isOpen || !long)) el.append(h('div', 'sess-hist-cut', `${cut} not shown`));
-    if (e.ts) el.append(h('span', 'sess-hist-when', formatTime(e.ts)));
+    if (cut && (isOpen || !long)) said.append(h('div', 'sess-hist-cut', `${cut} not shown`));
+    el.append(mark('❯'), said);
+    const when = e.ts ? formatWhen(e.ts) : '';
+    if (when) {
+      const time = h('time', 'sess-hist-when', when);
+      time.dateTime = e.ts;
+      el.append(time);
+      el.title = when;   // a narrow tab has no room for the time itself
+    }
     p.rows.set(key, el);
     return el;
   });
@@ -786,11 +873,13 @@ function renderPrompt(p, e) {
 function renderAnswer(p, e) {
   const key = keyOf(e);
   return node(p, `answer:${key}`, '', () => {
-    const el = h('div', 'sess-hist-answer');
-    el.append(renderMarkdown(e.text));
+    const el = h('div', 'sess-hist-row sess-hist-answer');
+    const said = h('div', 'sess-hist-said');
+    said.append(renderMarkdown(e.text));
     const cut = truncationNote(e);
-    if (cut) el.append(h('div', 'sess-hist-cut', `${cut} not shown`));
-    if (e.ts) el.title = formatTime(e.ts);
+    if (cut) said.append(h('div', 'sess-hist-cut', `${cut} not shown`));
+    el.append(mark(''), said);
+    if (e.ts) el.title = formatWhen(e.ts);
     p.rows.set(key, el);
     return el;
   });
@@ -811,7 +900,8 @@ function renderWork(p, work, results) {
       if (isOpen) p.open.delete(openKey); else p.open.add(openKey);
       render(p);
     });
-    line.append(h('span', 'sess-hist-glyph', isOpen ? '▾' : '▸'), h('span', 'sess-hist-summary', summary));
+    line.setAttribute('aria-expanded', String(isOpen));
+    line.append(mark(''), h('span', 'sess-hist-summary', summary));
     el.append(line);
 
     if (!isOpen) {
@@ -830,7 +920,7 @@ function renderWork(p, work, results) {
 }
 
 function renderEntry(p, e, results) {
-  const row = h('div', `kind-${e.kind}`);
+  const row = h('div', `sess-hist-step kind-${e.kind}`);
   const key = keyOf(e);
   p.rows.set(key, row);
 
@@ -840,53 +930,62 @@ function renderEntry(p, e, results) {
     if (cut) text.append(h('span', 'sess-hist-cut', ` ${cut} not shown`));
     row.append(text);
   } else if (e.kind === 'thinking') {
-    row.append(disclosure(p, key, '⋯', 'thinking', `${wordCount(e.text)} words`, e.text, e));
+    row.append(disclosure(p, key, { name: 'Thinking', summary: plural(wordCount(e.text), 'word'), prose: true }, [{ text: e.text }], e));
   } else if (e.kind === 'tool_use') {
     const result = results.get(e.toolUseId);
-    const detail = [e.input, result ? `\n\n${result.isError ? '! ' : ''}${result.output}` : ''].join('');
-    const d = disclosure(p, key, '⚒', e.name, toolSummary(e), detail, result && result.truncated ? result : e);
-    if (result && result.isError) d.classList.add('is-error');
-    row.append(d);
+    const failed = !!(result && result.isError);
+    const folder = callbacks.getSession?.(p.id)?.cwd;
+    const parts = [{ text: toolInputText(e), className: 'is-input' }];
+    if (result) parts.push({ text: result.output, className: failed ? 'is-failed' : '' });
+    row.append(disclosure(p, key, { name: e.name, summary: withinFolder(toolSummary(e), folder), flag: failed ? 'failed' : '' },
+      parts, result && result.truncated ? result : e));
   } else if (e.kind === 'tool_result') {
     // Only reached when the tool_use it answers is outside the loaded range;
     // otherwise it is folded into the tool line above.
-    row.append(disclosure(p, key, '⚒', 'result', e.isError ? 'error' : '', e.output, e));
+    row.append(disclosure(p, key, { name: 'Result', flag: e.isError ? 'failed' : '' },
+      [{ text: e.output, className: e.isError ? 'is-failed' : '' }], e));
   } else if (e.kind === 'image') {
-    row.append(oneLine('▣', `${e.mediaType} · ${formatBytes(e.fullBytes)} (not shown)`));
+    row.append(oneLine(`${e.mediaType}, ${formatBytes(e.fullBytes)}, not shown`));
   } else if (e.kind === 'oversize') {
-    row.append(oneLine('⚠', `one record of ${formatBytes(e.fullBytes)} was too large to read`));
+    row.append(oneLine(`One record of ${formatBytes(e.fullBytes)} was too large to read`));
   } else if (e.kind === 'system') {
-    row.append(oneLine('·', `${e.subtype || 'system'}${e.text ? ' — ' + firstLine(e.text) : ''}`));
+    row.append(oneLine(`${e.subtype || 'system'}${e.text ? ': ' + firstLine(e.text) : ''}`));
   } else {
-    row.append(disclosure(p, key, '?', e.name || e.kind, '', e.text || '', e));
+    row.append(disclosure(p, key, { name: e.name || e.kind }, [{ text: e.text || '' }], e));
   }
   return row;
 }
 
-/** A one-line summary that opens to its detail on click, and stays open across rebuilds. */
-function disclosure(p, key, glyph, name, summary, detail, entry) {
+/**
+ * A one-line summary that opens to its detail on click, and stays open across rebuilds.
+ * `parts` are the blocks of the detail, in order: what went in, then what came back.
+ */
+function disclosure(p, key, { name, summary = '', flag = '', prose = false }, parts, entry) {
   const el = h('div', 'sess-hist-fold');
-  const caret = h('span', 'sess-hist-caret', p.open.has(key) ? '▾' : '▸');
-  const pre = h('pre', 'sess-hist-detail', detail || '');
-  pre.hidden = !p.open.has(key);
+  const detail = h('div', prose ? 'sess-hist-detail is-prose' : 'sess-hist-detail');
+  for (const part of parts) {
+    if (part.text) detail.append(h('pre', `sess-hist-io ${part.className || ''}`.trim(), part.text));
+  }
   const cut = truncationNote(entry);
-  if (cut) pre.append(h('div', 'sess-hist-cut', `${cut} not shown`));
+  if (cut) detail.append(h('div', 'sess-hist-cut', `${cut} not shown`));
+  detail.hidden = !p.open.has(key);
 
   const line = button('sess-hist-foldline', '', '', () => {
-    pre.hidden = !pre.hidden;
-    caret.textContent = pre.hidden ? '▸' : '▾';
-    if (pre.hidden) p.open.delete(key); else p.open.add(key);
+    detail.hidden = !detail.hidden;
+    line.setAttribute('aria-expanded', String(!detail.hidden));
+    if (detail.hidden) p.open.delete(key); else p.open.add(key);
   });
-  line.append(h('span', 'sess-hist-glyph', glyph), h('span', 'sess-hist-name', name),
-    h('span', 'sess-hist-summary', summary || ''), caret);
-  el.append(line, pre);
+  line.setAttribute('aria-expanded', String(!detail.hidden));
+  line.append(mark(''), h('span', 'sess-hist-name', name));
+  // Said in words as well as in red: a theme can make its red the colour of everything else.
+  if (flag) line.append(h('span', 'sess-hist-flag', flag));
+  line.append(h('span', 'sess-hist-summary', summary));
+  el.append(line, detail);
   return el;
 }
 
-function oneLine(glyph, text) {
-  const el = h('div', 'sess-hist-oneline');
-  el.append(h('span', 'sess-hist-glyph', glyph), h('span', '', text));
-  return el;
+function oneLine(text) {
+  return h('div', 'sess-hist-oneline', text);
 }
 
 // ------------------------------------------------------------------ formatting
@@ -899,10 +998,6 @@ export function formatBytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatTime(ts) {
-  try { return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch { return ''; }
 }
 
 // ----------------------------------------------------------------------- init
