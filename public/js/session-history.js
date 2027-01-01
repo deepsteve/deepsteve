@@ -231,17 +231,35 @@ function formatDuration(ms) {
   return `${Math.floor(min / 60)}h ${min % 60}m`;
 }
 
+/** The arguments that say what a tool call did, most telling first. */
+const SUMMARY_KEYS = ['command', 'file_path', 'path', 'pattern', 'query', 'description', 'url', 'skill'];
+
 /** A one-line summary of a tool call: the argument worth seeing at a glance. */
 export function toolSummary(entry) {
   let input = entry.input;
-  try { input = JSON.parse(entry.input); } catch { /* truncated or already a string */ }
+  try { input = JSON.parse(entry.input); } catch { /* clipped mid-JSON, or already a string */ }
   if (input && typeof input === 'object') {
-    const pick = input.command || input.file_path || input.path || input.pattern
-      || input.query || input.description || input.url;
-    if (pick) return String(pick);
-    return Object.keys(input).length ? JSON.stringify(input) : '';
+    const key = SUMMARY_KEYS.find((k) => input[k]);
+    if (key) return String(input[key]);
+    return Object.keys(input).map((k) => `${k}: ${typeof input[k] === 'string' ? input[k] : JSON.stringify(input[k])}`).join(', ');
   }
-  return typeof input === 'string' ? input : '';
+  if (typeof input !== 'string') return '';
+  // Clipped JSON does not parse, and the argument worth seeing is usually ahead of the cut.
+  for (const key of SUMMARY_KEYS) {
+    const found = clippedField(input, key);
+    if (found) return found;
+  }
+  const first = /^\{\s*"([^"\\]+)"/.exec(input);
+  const value = first ? clippedField(input, first[1]) : '';
+  return value ? `${first[1]}: ${value}` : input;
+}
+
+/** A string field's value, read out of JSON that was cut off before it closed. */
+function clippedField(json, key) {
+  const name = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const found = new RegExp(`"${name}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`).exec(json);
+  if (!found) return '';
+  try { return JSON.parse(`"${found[1]}"`); } catch { return found[1]; }
 }
 
 /**
@@ -571,8 +589,8 @@ function alignToTerminal(p, rows, box) {
   if (!cols || !lines || !rows.width) return;
   const cell = rows.width / cols;
   const left = rows.left - box.left;
-  // Claude Code right-aligns its token count one cell short of the last column. So do the times.
-  const edge = Math.max(0, box.right - rows.right) + cell;
+  // Claude Code right-aligns its token count two cells short of the last column. So do the times.
+  const edge = Math.max(0, box.right - rows.right) + cell * 2;
   const grid = [left, cell, rows.height / lines, edge, options.fontSize, options.fontFamily]
     .map((v) => (typeof v === 'number' ? v.toFixed(2) : v || '')).join('|');
   if (grid === p.grid) return;

@@ -145,9 +145,31 @@ test('a tool line summarises the argument worth seeing at a glance', async () =>
   assert.strictEqual(toolSummary(entry({ input: JSON.stringify({ command: 'git status' }) })), 'git status');
   assert.strictEqual(toolSummary(entry({ input: JSON.stringify({ file_path: '/repo/server.js', offset: 10 }) })), '/repo/server.js');
   assert.strictEqual(toolSummary(entry({ input: JSON.stringify({ pattern: 'TODO' }) })), 'TODO');
-  // A truncated input is no longer valid JSON; it must degrade, not throw.
-  assert.doesNotThrow(() => toolSummary(entry({ input: '{"command":"very long comm' })));
+  assert.strictEqual(toolSummary(entry({ input: JSON.stringify({ skill: 'merge', args: 'main' }) })), 'merge');
   assert.strictEqual(toolSummary(entry({ input: JSON.stringify({}) })), '');
+});
+
+test('a tool line reads its argument out of input it does not know, or that was clipped', async () => {
+  const { toolSummary } = await load();
+  // No argument it knows: the arguments, as words.
+  assert.strictEqual(toolSummary(entry({ input: JSON.stringify({ limit: 40, open: true }) })), 'limit: 40, open: true');
+  assert.strictEqual(toolSummary(entry({ input: JSON.stringify({ name: 'notes', tags: ['a', 'b'] }) })), 'name: notes, tags: ["a","b"]');
+  // Clipped at TOOL_INPUT_LIMIT the JSON no longer parses. The argument is still in it.
+  assert.strictEqual(toolSummary(entry({ input: '{"command":"very long comm' })), 'very long comm');
+  assert.strictEqual(
+    toolSummary(entry({ input: '{"description":"Count the \\"open\\" tasks","subagent_type":"general-purpose","prompt":"Read every fi' })),
+    'Count the "open" tasks');
+  // The order of preference holds wherever the field sits in the text.
+  assert.strictEqual(toolSummary(entry({ input: '{"description":"List files","command":"ls -la","timeout":50' })), 'ls -la');
+  // A field name inside another field's text is not that field. With none it knows, the first.
+  assert.strictEqual(toolSummary(entry({ input: '{"prompt":"set \\"command\\":\\"rm\\" in the config and th' })),
+    'prompt: set "command":"rm" in the config and th');
+  // Cut in the middle of an escape: the half escape goes.
+  assert.strictEqual(toolSummary(entry({ input: '{"command":"echo one\\' })), 'echo one');
+  // Nothing readable ahead of the cut: what there is.
+  assert.strictEqual(toolSummary(entry({ input: '{"todos":[{"content":"Write the te' })), '{"todos":[{"content":"Write the te');
+  assert.strictEqual(toolSummary(entry({ input: 'not json' })), 'not json');
+  assert.strictEqual(toolSummary(entry({ input: '{"a(b":"kept' })), 'a(b: kept', 'a field name is not a pattern');
 });
 
 test('a prompt and an answer are told apart from the work between them', async () => {
