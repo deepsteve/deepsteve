@@ -870,7 +870,7 @@ test('+ New project carries a tooltip for the collapsed rail (#602)', async () =
   assert.strictEqual(add.title, 'New project');
 });
 
-test('⌘↑/↓ cycling skips archived contexts (#601)', async () => {
+test('⌘↑/↓ cycling skips an archived context that is not a row in the rail (#601)', async () => {
   const { mod, pressKey } = await setup({ contexts: [CTX_A, ARCHIVED_B] });
   assert.strictEqual(mod.getActiveContextId(), null);        // All
 
@@ -1260,6 +1260,7 @@ test('which project you are in stays per-window', async () => {
 // --------------------------------------------------------- secondary project lists
 // User-made groups between the main list and Archived, which behave as Archived does. A
 // project is in one place only. Literals, because moving a project mutates its object.
+// setupLists() opens the rail; ⌘↑/↓ reads state, not the DOM, so the walk is the same shut.
 
 const LISTS = () => [{ id: 'l1', name: 'Someday' }, { id: 'l2', name: 'Clients' }];
 const listedContexts = () => [
@@ -1324,13 +1325,41 @@ test('shut, a secondary list shows its projects with open tabs and the one you a
   assert.deepStrictEqual(railMap(rail).Someday, ['Beta', 'Gamma']);
 });
 
-test('⌘↑/↓ and the new-tab reveal skip projects in a secondary list, as they skip archived ones', async () => {
-  const { mod, pressKey, openNewTab } = await setupLists();
-  pressKey({ metaKey: true, code: 'ArrowDown' });
-  assert.strictEqual(mod.getActiveContextId(), 'ctxa');
-  pressKey({ metaKey: true, code: 'ArrowDown' });
-  assert.strictEqual(mod.getActiveContextId(), null, 'Alpha is the only one in the main list');
+// ⌘↑/↓ walks the rows the rail draws. It used to walk the main list alone, so with one project
+// there and the rest in shut sections the keys reached that one project and nothing else.
+const walk = (h, code, n) => Array.from({ length: n }, () => {
+  h.pressKey({ metaKey: true, code });
+  return h.mod.getActiveContextId();
+});
 
+test('⌘↑/↓ walks the rows of shut sections too, in rail order', async () => {
+  const h = await setupLists({ tabs: { t1: '/repo/b', t2: '/tmp/delta' } });
+  assert.deepStrictEqual(railMap(h.rail), { Projects: ['Alpha'], Someday: ['Beta'], Clients: [], Archived: ['Delta'] });
+
+  assert.deepStrictEqual(walk(h, 'ArrowDown', 5), ['ctxa', 'ctxb', 'ctxd', null, 'ctxa'], 'Gamma is not drawn, so not walked');
+  assert.deepStrictEqual(walk(h, 'ArrowUp', 4), [null, 'ctxd', 'ctxb', 'ctxa']);
+});
+
+test('⌘↑/↓ leaves a row that is drawn only because you are in it, and does not come back to it', async () => {
+  const h = await setupLists();
+  h.mod.setActiveContext('ctxc');                       // Gamma: shut section, no open tabs
+  assert.deepStrictEqual(railMap(h.rail).Someday, ['Gamma']);
+
+  assert.deepStrictEqual(walk(h, 'ArrowUp', 1), ['ctxa'], 'up from Gamma is the row above it');
+  assert.deepStrictEqual(railMap(h.rail).Someday, []);
+  assert.deepStrictEqual(walk(h, 'ArrowDown', 2), [null, 'ctxa']);
+});
+
+test('⌘↑/↓ walks every project of an open section', async () => {
+  const h = await setupLists();
+  openAll(h.rail);
+  h.mod.setActiveContext('ctxb');                       // in Someday, which stays open
+  assert.deepStrictEqual(walk(h, 'ArrowDown', 2), ['ctxc', null], 'Archived shut itself on the pick, so Delta is not a row');
+  assert.deepStrictEqual(walk(h, 'ArrowUp', 2), ['ctxa', null], 'and leaving Someday shut it');
+});
+
+test('the new-tab reveal skips projects in a secondary list, as it skips archived ones', async () => {
+  const { mod, openNewTab } = await setupLists();
   mod.setActiveContext('ctxa');
   openNewTab('t9', '/repo/b/sub');
   assert.strictEqual(mod.getActiveContextId(), null, 'reveals as All');

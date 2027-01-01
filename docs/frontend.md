@@ -400,10 +400,16 @@ of collapsible section (`appendSection()` in `context-views.js` draws both).
   `POST /api/context-lists` creates, `POST /api/context-lists/:id` renames, and `DELETE` answers 409
   unless the list is empty, so deleting a list never moves a project. A stored project naming a list
   that is gone is archived at load.
-- **In the rail a secondary list behaves as Archived does.** Its projects are out of the ⌘↑/⌘↓ cycle
-  and the new-tab reveal. Shut, the section still lists its projects with open tabs and the one you
-  are in. Auto-collapse is per section. An empty list is still drawn, because it could otherwise be
+- **In the rail a secondary list behaves as Archived does.** Its projects are out of the new-tab
+  reveal. Shut, the section still lists its projects with open tabs and the one you are in.
+  Auto-collapse is per section. An empty list is still drawn, because it could otherwise be
   neither filled nor deleted.
+- **⌘↑/⌘↓ walks the project rows the rail draws, top to bottom**: All, the main list, then each
+  section's rows (`railContexts()`). So a shut section adds its projects with open tabs and the
+  one you are in, and an open one adds all of its projects. `sectionContexts()` is the one answer
+  to "which rows does this section draw", read by both the drawing and the keys, so a row a
+  click can reach is a row the keys can reach. The walk is built from state, so it is the same
+  with the rail hidden.
 - **Everywhere else it is an ordinary project.** Its `archived` is false, so whatever turns itself off
   for archived projects (GitHub Webhooks' Work, capability upkeep) keeps running for one in a
   secondary list.

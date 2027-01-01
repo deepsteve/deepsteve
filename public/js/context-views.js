@@ -341,12 +341,29 @@ function placeOf(ctx) {
   return lists.some(l => l.id === ctx.listId) ? ctx.listId : ARCHIVED;
 }
 
-// The contexts in the main list, which are the ones ⌘↑/↓ cycles and the new-tab auto-reveal
-// (#547) can jump to — not those in a secondary list or archived (#601). Lookups by id
-// (getActiveContext, setActiveContext) still use the full list, and a section always lists
-// the project you are in, so the view never filters to an unlisted row.
+// The contexts in the main list, which are the ones the new-tab auto-reveal (#547) can jump
+// to — not those in a secondary list or archived (#601). Lookups by id (getActiveContext,
+// setActiveContext) still use the full list, and a section always lists the project you are
+// in, so the view never filters to an unlisted row.
 function visibleContexts() {
   return contexts.filter(c => placeOf(c) === null);
+}
+
+// The collapsible sections, in rail order: the secondary lists, then Archived.
+const sectionPlaces = () => [...lists.map(l => l.id), ARCHIVED];
+
+// The projects a section draws: open, all of its own; shut, those holding open tabs and the
+// one you are in (appendSection says why).
+function sectionContexts(place) {
+  const mine = contexts.filter(c => placeOf(c) === place);
+  return isSectionOpen(place) ? mine : mine.filter(c => c.id === activeContextId || contextTabCount(c) > 0);
+}
+
+// Every project row the rail draws, top to bottom: the main list, then each section's. This is
+// what ⌘↑/↓ walks, so a key press can reach exactly the rows a click can. Built from state, not
+// from the DOM, so it is the same walk with the rail hidden.
+function railContexts() {
+  return [...visibleContexts(), ...sectionPlaces().flatMap(sectionContexts)];
 }
 
 // The built-in Deep Steve project (#696) — server-seeded, server-owned. Identified by the
@@ -659,7 +676,7 @@ function appendSection(place, name, list) {
   });
   rail.appendChild(toggle);
 
-  const shown = open ? mine : mine.filter(c => c.id === activeContextId || contextTabCount(c) > 0);
+  const shown = sectionContexts(place);
   if (!shown.length && !open) return;
   const rows = document.createElement('div');
   rows.className = `context-list context-section-list ${kind}-list` + (open ? ' open' : '');
@@ -1430,7 +1447,7 @@ function selectContext(id, { forLayout = false } = {}) {
 function collapseSectionsOnPick(id) {
   const ctx = id ? contexts.find(c => c.id === id) : null;
   const picked = ctx ? placeOf(ctx) : null;
-  for (const place of [...lists.map(l => l.id), ARCHIVED]) {
+  for (const place of sectionPlaces()) {
     if (place !== picked && isSectionOpen(place) && autoCollapses(place)) setSectionOpen(place, false);
   }
 }
@@ -1889,8 +1906,10 @@ export function showToast(text) {
 
 // ------------------------------------------------------------------- keyboard
 
+// All, then every project row the rail draws, wrapping. The order is read before the pick, so
+// it still holds a row that is on screen only because you are in it.
 function cycleContext(dir) {
-  const order = [null, ...visibleContexts().map(c => c.id)];
+  const order = [null, ...railContexts().map(c => c.id)];
   if (order.length <= 1) return;
   const idx = order.indexOf(activeContextId);
   const next = dir > 0
@@ -2017,7 +2036,7 @@ function onKeyDown(e) {
       ModManager.popExcursion();
       return;
     }
-    // Also above `visibleContexts().length === 0` below: with no projects defined that early
+    // Also above `railContexts().length === 0` below: with no projects defined that early
     // return would swallow ⌘↑/⌘↓ before the app ever heard about them.
     if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && !e.ctrlKey && !e.altKey && !e.shiftKey) {
       // False when the app registered no cycle handler — then fall through to cycling
@@ -2056,9 +2075,9 @@ function onKeyDown(e) {
     return;
   }
 
-  // Cmd+Up / Cmd+Down — cycle through [All, ...contexts].
+  // Cmd+Up / Cmd+Down — cycle through [All, ...the project rows in the rail].
   if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-    if (visibleContexts().length === 0) return; // nothing to cycle; leave native behavior
+    if (railContexts().length === 0) return; // nothing to cycle; leave native behavior
     e.preventDefault();
     e.stopPropagation();
     cycleContext(e.code === 'ArrowDown' ? 1 : -1);
