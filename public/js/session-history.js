@@ -24,6 +24,10 @@
  * font, so the last one and the input box under it read as one thing; the answers are prose.
  * alignToTerminal() measures the grid, and the stylesheet does the rest from --sv-* variables.
  *
+ * UNDER THE CONVERSATION IS A BAR, above Claude Code's controls: what else the pane can show.
+ * Its one button swaps the conversation for the session's decisions (decision tabs it asked,
+ * and what was answered), and swaps it back.
+ *
  * WHAT IS LOADED is one contiguous byte range of the file: the tail, extended backwards as you
  * scroll up (`?before=`) and forwards by a poll (`?after=`). Every render works out the whole range
  * again, which is what lets a tool_use find its tool_result and an answer find its prompt across a
@@ -49,6 +53,10 @@ const SETTLE_MS = 180;
 const MAX_AUTO_PAGES = 6;      // how far to look back by itself for the prompt being answered
 const LONG_PROMPT_LINES = 14;
 const LONG_PROMPT_CHARS = 1400;
+// The decisions list is read again this long after the conversation last grew, and once more
+// this long after a decision changed: the click is written to the conversation a moment later.
+const DECISIONS_EVERY_MS = 5000;
+const DECISIONS_RECHECK_MS = 2500;
 
 // ⌘S, and ⌘H (#704) from when this was History. Claimed on EVERY tab, not only the ones
 // with a transcript: the browser gives ⌘S to Save Page and macOS gives ⌘H to Hide, and
@@ -282,6 +290,13 @@ export function withinFolder(text, folder) {
   return root.length > 1 && text.startsWith(root) ? text.slice(root.length) : text;
 }
 
+/** Why a decision has no answer under it, or '' when it has one. */
+export function decisionStatusText(d) {
+  if (!d || d.status === 'answered') return '';
+  if (d.waiting) return 'Waiting for your answer';
+  return d.status === 'closed' ? 'Closed without an answer' : 'No answer recorded';
+}
+
 /** "9:12 AM" for today, "Dec 28, 9:12 AM" for any other day. */
 export function formatWhen(ts, now = Date.now()) {
   const d = new Date(ts);
@@ -457,6 +472,7 @@ async function loadNewer(p) {
     const fresh = data.entries || [];
     if (fresh.length) p.entries = p.entries.concat(fresh);
     changed = fresh.length > 0;
+    if (changed) p.decisionsStale = true;
     // You sent something: that is where you are looking now.
     if (fresh.some(isPromptEntry)) p.follow = true;
     // A tab nobody has prompted has no file yet, and its answer carries no cursor. Keep ours,
@@ -468,6 +484,39 @@ async function loadNewer(p) {
     p.loading = false;
     // An unanswered prompt is explained once it has been idle for a while, so it is redrawn too.
     if (panes.get(p.id) === p) { if (reload) loadTail(p); else if (changed || p.unanswered) render(p); }
+  }
+}
+
+/**
+ * What this session asked in decision tabs, and what was answered. The server reads it out of
+ * the conversation (mods/display-tab/decision-history.js), so it is all of them, not only the
+ * ones whose page still exists. A 404 is the Display Tabs mod switched off, or a session that
+ * has gone: either way there is nothing to list.
+ */
+async function loadDecisions(p) {
+  if (p.decisionsBusy) { p.decisionsStale = true; return; }
+  p.decisionsBusy = true;
+  p.decisionsStale = false;
+  p.decisionsAt = Date.now();
+  try {
+    const res = await fetch(`/api/decision-tabs/session/${encodeURIComponent(p.id)}`);
+    const data = res.ok ? await res.json() : {};
+    if (panes.get(p.id) !== p) return;
+    p.decisions = Array.isArray(data.decisions) ? data.decisions : [];
+  } catch {
+    p.decisionsStale = true;   // the next poll tries again
+  } finally {
+    p.decisionsBusy = false;
+    if (panes.get(p.id) === p) paintDecisions(p);
+  }
+}
+
+/** A decision was asked, answered or closed somewhere, or a closed page came or went. */
+export function decisionsChanged() {
+  for (const p of panes.values()) {
+    p.decisionsStale = true;
+    p.decisionsRecheck = Date.now() + DECISIONS_RECHECK_MS;
+    if (isShown(p)) loadDecisions(p);
   }
 }
 
@@ -518,6 +567,9 @@ function open(sessionId) {
     nodes: new Map(), rows: new Map(),
     // Keys of the work lines, tool outputs and long prompts the reader opened.
     open: new Set(),
+    // The session's decisions, and whether the pane is showing them in place of the conversation.
+    decisions: [], showDecisions: false, decisionsFollow: true,
+    decisionsBusy: false, decisionsStale: true, decisionsAt: 0, decisionsRecheck: 0,
     cleanup: [],
   };
   panes.set(sessionId, p);
@@ -552,6 +604,10 @@ function isShown(p) {
 function poll(p) {
   if (panes.get(p.id) !== p || !isShown(p)) return;
   if (p.loaded) loadNewer(p); else loadTail(p);
+  const now = Date.now();
+  const recheck = p.decisionsRecheck && now >= p.decisionsRecheck;
+  if (recheck) p.decisionsRecheck = 0;
+  if (recheck || (p.decisionsStale && now - p.decisionsAt >= DECISIONS_EVERY_MS)) loadDecisions(p);
 }
 
 // --------------------------------------------------------------------- layout
@@ -649,7 +705,8 @@ function onKeyDown(e) {
   if ((e.key === 'PageUp' || e.key === 'PageDown') && !e.shiftKey) {
     e.preventDefault();
     e.stopPropagation();
-    p.body.scrollBy({ top: (e.key === 'PageUp' ? -0.9 : 0.9) * p.body.clientHeight });
+    const list = p.showDecisions ? p.decisionsBody : p.body;
+    list.scrollBy({ top: (e.key === 'PageUp' ? -0.9 : 0.9) * list.clientHeight });
     return;
   }
   // Selecting text leaves the keyboard nowhere. Moving focus during the keydown is enough for
@@ -713,7 +770,22 @@ function build(p) {
   p.body.addEventListener('scroll', () => onScroll(p));
   p.latest = button('sess-hist-latest', 'Latest', 'Go to the end', () => { p.follow = true; settle(p); });
   p.latest.hidden = true;
-  el.append(p.body, p.latest);
+  // The decisions list takes the conversation's place while its button in the bar is pressed.
+  p.decisionsBody = h('div', 'sess-hist-body sess-hist-decisions');
+  p.decisionsBody.hidden = true;
+  p.decisionsColumn = h('div', 'sess-hist-column');
+  p.decisionsBody.append(p.decisionsColumn);
+  p.decisionsBody.addEventListener('scroll', () => {
+    const { scrollTop, scrollHeight, clientHeight } = p.decisionsBody;
+    if (clientHeight) p.decisionsFollow = scrollHeight - scrollTop - clientHeight < AT_BOTTOM_PX;
+  });
+  p.bar = h('div', 'sess-hist-bar');
+  p.decisionsButton = button('sess-hist-tool', '', '', () => showDecisions(p, !p.showDecisions));
+  p.decisionsCount = h('span', 'sess-hist-count');
+  p.decisionsButton.append(h('span', '', 'Decisions'), p.decisionsCount);
+  p.bar.append(p.decisionsButton);
+  el.append(p.body, p.decisionsBody, p.bar, p.latest);
+  paintDecisions(p);
   // A click in the tab focuses the terminal (terminal.js), which would drop a selection made here.
   el.addEventListener('click', (e) => {
     const sel = document.getSelection();
@@ -730,9 +802,12 @@ function build(p) {
     fillBack(p);
   });
   sizer.observe(p.body);
+  // The newest decision is at the end, and stays in view when the pane gives up room to it.
+  const ender = new ResizeObserver(() => settleDecisions(p));
+  ender.observe(p.decisionsBody);
   const mover = new ResizeObserver(() => scheduleLayout(p));
   mover.observe(p.container);
-  p.cleanup.push(() => { sizer.disconnect(); mover.disconnect(); });
+  p.cleanup.push(() => { sizer.disconnect(); ender.disconnect(); mover.disconnect(); });
   for (const on of [p.term?.onWriteParsed, p.term?.onResize]) {
     const sub = on?.(() => scheduleLayout(p));
     if (sub) p.cleanup.push(() => sub.dispose());
@@ -747,7 +822,7 @@ function settle(p) {
     p.body.scrollTop = p.body.scrollHeight;
     p.scrollTop = p.body.scrollTop;
   }
-  p.latest.hidden = p.follow;
+  p.latest.hidden = p.follow || p.showDecisions;
 }
 
 function onScroll(p) {
@@ -755,7 +830,7 @@ function onScroll(p) {
   if (!clientHeight) return;
   p.scrollTop = scrollTop;
   p.follow = scrollHeight - scrollTop - clientHeight < AT_BOTTOM_PX;
-  p.latest.hidden = p.follow;
+  p.latest.hidden = p.follow || p.showDecisions;
   if (scrollTop < 200 && p.hasOlder) loadOlder(p);
 }
 
@@ -1004,6 +1079,122 @@ function disclosure(p, key, { name, summary = '', flag = '', prose = false }, pa
 
 function oneLine(text) {
   return h('div', 'sess-hist-oneline', text);
+}
+
+// ------------------------------------------------------------------- decisions
+
+/** Show the session's decisions where the conversation is, or put the conversation back. */
+function showDecisions(p, on) {
+  p.showDecisions = on;
+  p.body.hidden = on;
+  p.decisionsBody.hidden = !on;
+  paintDecisions(p);
+  if (on) {
+    p.decisionsFollow = true;   // the newest is at the end
+    settleDecisions(p);
+    loadDecisions(p);
+  } else {
+    settle(p);
+  }
+  callbacks.focusTerminal?.(p.id);
+}
+
+function settleDecisions(p) {
+  if (p.decisionsFollow && p.decisionsBody.clientHeight) p.decisionsBody.scrollTop = p.decisionsBody.scrollHeight;
+}
+
+/** The bar's button, and the list when it is the one showing. */
+function paintDecisions(p) {
+  const n = p.decisions.length;
+  p.decisionsButton.setAttribute('aria-pressed', String(p.showDecisions));
+  p.decisionsButton.title = p.showDecisions ? 'Show the conversation' : 'Show decisions';
+  // Only the number goes at none. The button stays, so the list is always somewhere to look.
+  p.decisionsCount.textContent = n ? String(n) : '';
+  p.latest.hidden = p.follow || p.showDecisions;
+  if (!p.showDecisions) return;
+  const wanted = p.decisions.map((d) => renderDecision(p, d));
+  if (!n) wanted.push(node(p, 'decisions:none', '', () => marker('No decisions asked in this conversation')));
+  reconcile(p.decisionsColumn, wanted);
+  settleDecisions(p);
+}
+
+/**
+ * One decision, in the conversation's own terms: the agent's question under its dot, with the
+ * buttons it offered, then what you chose on the band your prompts get.
+ */
+function renderDecision(p, d) {
+  const key = `decision:${d.key}`;
+  const noteKey = `${key}:note`;
+  const note = d.note || '';
+  const long = note.length > LONG_PROMPT_CHARS || note.split('\n').length > LONG_PROMPT_LINES;
+  const isOpen = p.open.has(noteKey);
+  const page = callbacks.decisionPage?.(d.tabId) || '';
+  const why = decisionStatusText(d);
+  const sig = [d.name, d.prompt, d.buttons.join('\u0001'), d.status, why, d.choice, note.length, (d.state || '').length, d.answeredAt, page, isOpen].join('|');
+  return node(p, key, sig, () => {
+    const el = h('div', 'sess-hist-exchange sess-hist-decision');
+
+    const asked = h('div', 'sess-hist-row sess-hist-answer');
+    const said = h('div', 'sess-hist-said');
+    said.append(h('div', 'sess-hist-asked', d.name));
+    if (d.prompt && d.prompt !== d.name) said.append(h('div', 'sess-hist-asked-prompt', d.prompt));
+    const options = h('div', 'sess-hist-options');
+    for (const label of d.buttons) {
+      const option = h('span', 'sess-hist-option', label);
+      if (d.status === 'answered' && label === d.choice) option.classList.add('is-chosen');
+      options.append(option);
+    }
+    said.append(options);
+    const where = decisionPageLine(p, d, page);
+    if (where) said.append(where);
+    asked.append(mark(''), said);
+    if (d.askedAt) asked.title = `Asked ${formatWhen(d.askedAt)}`;
+    el.append(asked);
+
+    if (why) {
+      el.append(marker(why));
+      return el;
+    }
+    const chose = h('div', 'sess-hist-row sess-hist-prompt');
+    const mine = h('div', 'sess-hist-said');
+    mine.append(h('div', 'sess-hist-prompt-text', d.choice || ''));
+    if (note) {
+      mine.append(h('div', 'sess-hist-note', note));
+      if (long) {
+        if (!isOpen) chose.classList.add('is-clamped');
+        mine.append(button('sess-hist-link', isOpen ? 'Show less' : 'Show all', '', () => {
+          if (isOpen) p.open.delete(noteKey); else p.open.add(noteKey);
+          paintDecisions(p);
+        }));
+      }
+    }
+    chose.append(mark('❯'), mine);
+    const when = d.answeredAt ? formatWhen(d.answeredAt) : '';
+    if (when) {
+      const time = h('time', 'sess-hist-when', when);
+      time.dateTime = new Date(d.answeredAt).toISOString();
+      chose.append(time);
+      chose.title = when;
+    }
+    el.append(chose);
+    // Picks made in the page travel with the click, apart from the note.
+    if (d.state) el.append(disclosure(p, `${key}:state`, { name: '', summary: 'What the page held when you answered' }, [{ text: d.state }], null));
+    return el;
+  });
+}
+
+/**
+ * A way to the decision's page, while there is one: a tab in this window, or a page on the
+ * closed stack, which keeps the newest 20 for a week. One drawn under the terminal is already
+ * on screen, and one that is gone has only what the conversation kept, which is the rest of
+ * the row.
+ */
+function decisionPageLine(p, d, page) {
+  const text = page === 'tab' ? 'Go to the page' : page === 'closed' ? 'Reopen the page' : '';
+  if (!text) return null;
+  const line = h('div', 'sess-hist-page');
+  line.append(button('sess-hist-link', text, '', () => callbacks.openDecisionPage?.(d.tabId)));
+  return line;
 }
 
 // ------------------------------------------------------------------ formatting

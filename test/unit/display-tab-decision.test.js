@@ -242,6 +242,94 @@ test('a follow-up on an inline decision stays inline; a decision added to a plai
   t.mock.timers.tick(CLAIM_GRACE_MS);
 });
 
+// ── a session's decisions, from its transcript ───────────────────────────────
+
+const record = (type, content, at) => JSON.stringify({ type, timestamp: new Date(at).toISOString(), message: { role: type, content } });
+
+test('GET /api/decision-tabs/session/:id lists what the session asked, and says what is still waiting', async () => {
+  const w = world();
+  const list = async () => {
+    const res = fakeRes();
+    await w.app.routes['GET /api/decision-tabs/session/:sessionId']({ params: { sessionId: 'owner-1' } }, res);
+    return res;
+  };
+  // No transcript yet: a tab nobody has prompted.
+  assert.deepStrictEqual((await list()).body, { decisions: [] });
+
+  const r = await w.tools.create_display_tab.handler({ session_id: 'owner-1', html: PAGE, name: 'Pick one', decision: { buttons: [{ label: 'Yes' }, { label: 'No' }], prompt: 'Ship it?' } });
+  const id = parse(r).id;
+  w.transcript.file = path.join(SCRATCH, `asked-${id}.jsonl`);
+  const t0 = Date.parse('2026-09-27T12:00:00Z');
+  fs.writeFileSync(w.transcript.file, [
+    record('assistant', [{ type: 'tool_use', id: 'toolu_1', name: 'mcp__deepsteve__create_display_tab', input: { name: 'Pick one', html: PAGE, decision: { buttons: [{ label: 'Yes' }, { label: 'No' }], prompt: 'Ship it?' } } }], t0),
+    record('user', [{ type: 'tool_result', tool_use_id: 'toolu_1', content: r.content[0].text }], t0 + 1000),
+  ].join('\n') + '\n');
+
+  // Asked, and its record is still open: waiting on the person.
+  const waiting = (await list()).body.decisions;
+  assert.deepStrictEqual(waiting.map((d) => [d.tabId, d.name, d.prompt, d.buttons, d.status, d.waiting]),
+    [[id, 'Pick one', 'Ship it?', ['Yes', 'No'], 'open', true]]);
+
+  // Clicked a moment ago: the store knows before the conversation does.
+  w.shells.get('owner-1').agentType = 'codex';
+  const res = fakeRes();
+  w.app.routes['POST /api/display-tab/:id/decide']({ params: { id }, body: { index: 1 } }, res);
+  assert.strictEqual(res.body.sent, true);
+  // The tab closed itself and its record went with it, and the conversation has not heard yet.
+  assert.strictEqual(w.displayTabs.has(id), false);
+  assert.deepStrictEqual((await list()).body.decisions.map((d) => [d.status, d.choice, d.waiting, typeof d.answeredAt]), [['answered', 'No', undefined, 'number']]);
+
+  // The answer lands in the conversation.
+  fs.appendFileSync(w.transcript.file, record('user', decision.decidePrompt({ tabId: id, name: 'Pick one', button: { label: 'No', sends: 'No' }, closed: true }), t0 + 9000) + '\n');
+  assert.deepStrictEqual((await list()).body.decisions.map((d) => [d.status, d.choice, d.answeredAt]), [['answered', 'No', t0 + 9000]]);
+});
+
+test('GET /api/decision-tabs/session/:id fills in a choice made in a tab that stayed open, and only for its own session', async () => {
+  const w = world();
+  w.shells.get('owner-1').agentType = 'codex';
+  const r = await w.tools.create_display_tab.handler({ session_id: 'owner-1', html: PAGE, name: 'Pick one', decision: { buttons: [{ label: 'Yes' }, { label: 'No' }], close_on_decision: false, allow_note: true } });
+  const id = parse(r).id;
+  w.transcript.file = path.join(SCRATCH, `kept-${id}.jsonl`);
+  const t0 = Date.parse('2026-09-27T12:00:00Z');
+  fs.writeFileSync(w.transcript.file, [
+    record('assistant', [{ type: 'tool_use', id: 'toolu_1', name: 'mcp__deepsteve__create_display_tab', input: { name: 'Pick one', html: PAGE, decision: { buttons: [{ label: 'Yes' }, { label: 'No' }] } } }], t0),
+    record('user', [{ type: 'tool_result', tool_use_id: 'toolu_1', content: r.content[0].text }], t0 + 1000),
+  ].join('\n') + '\n');
+  w.app.routes['POST /api/display-tab/:id/decide']({ params: { id }, body: { index: 0, note: 'go', state: 'picked=2' } }, fakeRes());
+
+  const res = fakeRes();
+  await w.app.routes['GET /api/decision-tabs/session/:sessionId']({ params: { sessionId: 'owner-1' } }, res);
+  assert.deepStrictEqual(res.body.decisions.map((d) => [d.status, d.choice, d.note, d.state, typeof d.answeredAt]),
+    [['answered', 'Yes', 'go', 'picked=2', 'number']]);
+
+  // Another session's list never borrows this one's answer.
+  w.shells.set('owner-2', { cwd: '/tmp/proj', windowId: null });
+  const other = fakeRes();
+  await w.app.routes['GET /api/decision-tabs/session/:sessionId']({ params: { sessionId: 'owner-2' } }, other);
+  assert.deepStrictEqual(other.body.decisions.map((d) => [d.status, d.choice]), [['open', null]]);
+
+  // A follow-up asked in the same tab after that answer is waiting, not answered by it.
+  await w.tools.update_display_tab.handler({ tab_id: id, html: PAGE, decision: { buttons: [{ label: 'Keep' }, { label: 'Drop' }] } });
+  fs.appendFileSync(w.transcript.file, [
+    record('user', decision.decidePrompt({ tabId: id, name: 'Pick one', button: { label: 'Yes', sends: 'Yes' }, note: 'go', closed: false }), Date.now()),
+    record('assistant', [{ type: 'tool_use', id: 'toolu_2', name: 'mcp__deepsteve__update_display_tab', input: { tab_id: id, html: PAGE, decision: { buttons: [{ label: 'Keep' }, { label: 'Drop' }] } } }], Date.now() + 1000),
+    record('user', [{ type: 'tool_result', tool_use_id: 'toolu_2', content: JSON.stringify({ id, updated: true, decision: true }) }], Date.now() + 2000),
+  ].join('\n') + '\n');
+  const followUp = fakeRes();
+  await w.app.routes['GET /api/decision-tabs/session/:sessionId']({ params: { sessionId: 'owner-1' } }, followUp);
+  assert.deepStrictEqual(followUp.body.decisions.map((d) => [d.buttons, d.status, d.choice, d.waiting]),
+    [[['Yes', 'No'], 'answered', 'Yes', undefined], [['Keep', 'Drop'], 'open', null, true]]);
+  // Its page closed before anyone answered: the earlier choice is not its answer.
+  w.ctx.deleteDisplayTab(id);
+  const closed = fakeRes();
+  await w.app.routes['GET /api/decision-tabs/session/:sessionId']({ params: { sessionId: 'owner-1' } }, closed);
+  assert.deepStrictEqual(closed.body.decisions.map((d) => [d.status, d.choice]), [['answered', 'Yes'], ['open', null]]);
+
+  const gone = fakeRes();
+  await w.app.routes['GET /api/decision-tabs/session/:sessionId']({ params: { sessionId: 'nobody' } }, gone);
+  assert.strictEqual(gone.statusCode, 404);
+});
+
 test('create_display_tab refuses a decision with no live owner, and a bad config', async () => {
   const w = world();
   const gone = await w.tools.create_display_tab.handler({ session_id: 'nobody', html: PAGE, decision: { buttons: [{ label: 'Yes' }] } });

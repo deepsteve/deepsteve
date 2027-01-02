@@ -5,6 +5,7 @@ const { randomUUID } = require('crypto');
 // so it lives at the root rather than here. See html-source.js.
 const { resolveHtml } = require('../../html-source.js');
 const decision = require('./decision.js');
+const { createDecisionHistory } = require('./decision-history.js');
 // The same "is a modal on screen?" gate Inbox's chat endpoint uses, rather than a second one.
 const dialogParse = require('../../dialog-parse');
 const projectScope = require('../../project-scope');
@@ -27,6 +28,8 @@ const DELIVERED_KEEP = 200;
 // first, and both halves need the same context and store.
 let ctx = null;
 let store = null;
+// What each session asked and was answered, read from its transcript (decision-history.js).
+const history = createDecisionHistory();
 
 // #716: an answer is the RESULT of the agent's own await_decision call wherever possible, so
 // nothing is typed into a TUI whose composer we would have to read first. Three maps, all
@@ -39,6 +42,10 @@ let store = null;
 const waiters = new Map();    // tabId → { owner, finish(outcome) }
 const unclaimed = new Map();  // tabId → { owner, prompt, timer }
 const delivered = new Map();  // tabId → 'tool' | 'typed'
+// The last choice made in each tab, for a session's decisions list: a tab that closes itself
+// takes its record with it, and the conversation says what was chosen only once the answer has
+// been written there — seconds later when it has to be typed.
+const recentChoices = new Map();  // tabId → { ownerSessionId, label, note, state, decidedAt }
 
 const decisionSchema = z.object({
   buttons: z.array(z.object({
@@ -633,6 +640,30 @@ function registerRoutes(app, context) {
     });
   });
 
+  // Every decision a session asked, with its answer: what Super view's Decisions list shows.
+  // The conversation is the record, since a decision's own record goes when its tab closes.
+  // This daemon adds the two things the file cannot say yet, about the newest question in a
+  // tab: that it is still waiting, and a choice made a moment ago that has not been written down.
+  app.get('/api/decision-tabs/session/:sessionId', async (req, res) => {
+    const sessionId = req.params.sessionId;
+    const entry = ctx.shells.get(sessionId);
+    if (!entry) return res.status(404).json({ error: 'no-session' });
+    const file = typeof ctx.transcriptPath === 'function' ? ctx.transcriptPath(entry) : null;
+    const asked = await history.read(file);
+    const newest = new Map();
+    for (const d of asked) newest.set(d.tabId, d);
+    const decisions = asked.map((d) => {
+      if (d.status !== 'open' || newest.get(d.tabId) !== d) return d;
+      const r = store ? store.get(d.tabId) : null;
+      if (r && r.ownerSessionId === sessionId && r.status === 'open') return { ...d, waiting: true };
+      const c = recentChoices.get(d.tabId);
+      // Not another session's, and not the answer to the question this one replaced.
+      if (!c || c.ownerSessionId !== sessionId || (d.askedAt && c.decidedAt < d.askedAt)) return d;
+      return { ...d, status: 'answered', choice: c.label, note: c.note, state: c.state, answeredAt: c.decidedAt };
+    });
+    res.json({ decisions });
+  });
+
   app.post('/api/display-tab/:id/decide', ...guard, (req, res) => {
     const id = req.params.id;
     const r = store.get(id);
@@ -669,6 +700,9 @@ function registerRoutes(app, context) {
     r.decidedAt = Date.now();
     r.choice = { index: body.index, label: button.label, note: note || null, state: state || null };
     store.set(id, r);
+    recentChoices.delete(id);
+    recentChoices.set(id, { ownerSessionId: owner, label: button.label, note, state, decidedAt: r.decidedAt });
+    while (recentChoices.size > DELIVERED_KEEP) recentChoices.delete(recentChoices.keys().next().value);
 
     const prompt = decision.decidePrompt({ tabId: id, name: r.name, button, note, state, closed, locked });
     // The label and the lengths, never the content.

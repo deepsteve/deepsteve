@@ -78,6 +78,34 @@ function decidePrompt({ tabId, name, button, note, state, closed, locked }) {
   return lines.join('\n');
 }
 
+const NOTE_MARK = '\n\nTheir note: ';
+const STATE_MARK = '\n\nThe page when they clicked:\n';
+const TRAILER_MARK = '\n\nThe tab ';
+
+/**
+ * decidePrompt's text, read back: which tab, which button, and what came with the click. Null
+ * for anything else. decision-history.js reads a session's answers out of its transcript with
+ * this, so the two functions change together.
+ */
+function parseDecidePrompt(text) {
+  const all = typeof text === 'string' ? text : '';
+  const head = /^\[Decision tab "([\s\S]*?)" \(([^)\s]+)\)\] The user chose: ([^\n]*)/.exec(all);
+  if (!head) return null;
+  const trailer = all.lastIndexOf(TRAILER_MARK);
+  const body = all.slice(head[0].length, trailer >= head[0].length ? trailer : all.length);
+  const noteAt = body.indexOf(NOTE_MARK);
+  const stateAt = body.indexOf(STATE_MARK, noteAt >= 0 ? noteAt : 0);
+  const end = (at) => (at >= 0 ? at : body.length);
+  return {
+    tabId: head[2],
+    name: head[1],
+    label: head[3].trim(),
+    sends: body.slice(0, Math.min(end(noteAt), end(stateAt))).trim(),
+    note: noteAt >= 0 ? body.slice(noteAt + NOTE_MARK.length, end(stateAt)).trim() : '',
+    state: stateAt >= 0 ? body.slice(stateAt + STATE_MARK.length).trim() : '',
+  };
+}
+
 // Enough tail to hold the records since a click even behind a large tool result.
 const TRANSCRIPT_TAIL_BYTES = 1024 * 1024;
 
@@ -188,4 +216,4 @@ function createDecisionStore({ file = () => statePath('display-tab-decisions.jso
   return { get, set, remove, prune, list, save, reload: load };
 }
 
-module.exports = { normalizeDecision, decidePrompt, answerInTranscript, createDecisionStore, MAX_BUTTONS, MAX_NOTE, MAX_STATE, STYLES };
+module.exports = { normalizeDecision, decidePrompt, parseDecidePrompt, answerInTranscript, createDecisionStore, MAX_BUTTONS, MAX_NOTE, MAX_STATE, STYLES };

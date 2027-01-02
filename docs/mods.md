@@ -1995,6 +1995,24 @@ routes), and `decision-bar.js` (the in-page bar).
   `POST /api/display-tab/:id/decide {index, note?, state?}` (behind `requireAllowedOrigin`), and
   `GET /api/decision-tabs` — deliberately not under `/api/display-tab/`, where server.js's `:id`
   route would take the word for an id.
+- **A session's decisions are read from its conversation.** `GET /api/decision-tabs/session/:id`
+  lists every decision the session asked, with its buttons and what was chosen: what Super
+  view's Decisions button shows ([frontend.md](frontend.md#super-view-publicjssession-historyjs-672)). The store cannot
+  answer that, because a decision's record goes when its tab closes and most close themselves on
+  the click. `decision-history.js` reads both halves out of the transcript instead: the
+  `create_display_tab` / `update_display_tab` call that asked, and the answer, which
+  `parseDecidePrompt` (beside `decidePrompt`, so the two change together) reads back.
+  - An answer is taken only from where one arrives (an `await_decision` result, a task
+    notification, a typed prompt) and only for a tab a call in that file created. This repo's
+    own docs and grep output quote the answer text.
+  - Only `assistant` and `user` records are read. Claude Code also writes `api-request-blob`
+    records that replay both, and reading those asks every question twice.
+  - Asking again in a tab before an answer is the same question revised, not a second one.
+  - A transcript is scanned once and then only for what was appended, in chunks with an await
+    between them.
+  - The daemon adds what the file cannot say yet about the newest question in a tab: that it is
+    still `waiting`, and the last choice made there (`recentChoices`, in memory), since a typed
+    answer reaches the conversation seconds after the click.
 - **A tool result first.** Typing into Claude Code's composer means reading its screen to know
   when that is safe, and every new screen state it drew (a suggested prompt, a queued-messages
   hint, a draft) held a click until the person sent a message themselves. So the agent calls

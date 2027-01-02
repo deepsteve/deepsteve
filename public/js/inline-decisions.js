@@ -76,6 +76,11 @@ export function setInlineDecisions(list) {
   sync();
 }
 
+/** Is this decision's page drawn under its owner's terminal, answered or not? */
+export function has(id) {
+  return entries.some(e => e.id === id);
+}
+
 /** The agent changed the page (update_display_tab / edit_display_tab): reload it in place. */
 export function reload(id) {
   for (const p of panes.values()) {

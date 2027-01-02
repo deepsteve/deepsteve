@@ -345,6 +345,16 @@ test('a prompt from another day says which day', async () => {
   assert.strictEqual(formatWhen('not a date', now), '');
 });
 
+test('a decision with no answer says why', async () => {
+  const { decisionStatusText } = await load();
+  assert.strictEqual(decisionStatusText({ status: 'answered', choice: 'Yes' }), '');
+  assert.strictEqual(decisionStatusText({ status: 'open', waiting: true }), 'Waiting for your answer');
+  assert.strictEqual(decisionStatusText({ status: 'closed' }), 'Closed without an answer');
+  // Asked, never answered, and its tab is gone: the session ended, or the agent closed the page.
+  assert.strictEqual(decisionStatusText({ status: 'open' }), 'No answer recorded');
+  assert.strictEqual(decisionStatusText(null), '');
+});
+
 // --------------------------------------------------- which tabs are in Super view
 //
 // getSession answers nothing here, so no pane is built: what is checked is the record.

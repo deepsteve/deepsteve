@@ -6184,11 +6184,15 @@ async function init() {
       if (msg.type === 'close-display-tab') {
         if (sessions.has(msg.id)) killSession(msg.id, { serverClosed: true });
       }
-      if (msg.type === 'display-tab-state') applyDisplayTabState(msg);
+      if (msg.type === 'display-tab-state') {
+        applyDisplayTabState(msg);
+        SessionHistory.decisionsChanged();   // a decision's closed page came or went
+      }
       if (msg.type === 'decision-tabs') {
         // Panes first, so a Decision Tab mode switch to an owner's terminal finds its pane there.
         InlineDecisions.setInlineDecisions(msg.inline);
         DecisionMode.setDecisionTabs(msg.tabs);
+        SessionHistory.decisionsChanged();
       }
       if (msg.type === 'version-status') {
         setUpdateAvailableBadge(!!msg.status?.updateAvailable);
@@ -6322,6 +6326,12 @@ async function init() {
       const s = sessions.get(id || activeId);
       if (s?.term) s.term.focus();
     },
+    // Where a decision's page is now: a tab in this window, drawn under its session's terminal,
+    // on the closed stack, or nowhere ('').
+    decisionPage: (tabId) => (sessions.has(tabId) ? 'tab'
+      : InlineDecisions.has(tabId) ? 'below'
+      : closedDisplayTabs.some((t) => t.id === tabId) ? 'closed' : ''),
+    openDecisionPage: (tabId) => (sessions.has(tabId) ? userJumpTo(tabId) : reopenClosedTab(tabId)),
   });
 
   // Initialize Overview Mode (Cmd+O by default)

@@ -2251,19 +2251,21 @@ kbd {
    text, which starts where Claude Code starts its own. Prompts are in the terminal's font and
    as wide as the terminal; answers are prose, held to --sv-measure, and only their tables and
    code run wider. There is no border at the bottom: the input box's own rule is the edge.
+   Under the conversation, above the input box, is a bar two rows tall (--sv-bar).
 
    Every colour is a --ds-* var so the shipped themes restyle it, and nothing is told apart by hue
    alone: win-95 collapses several accents onto one navy. Tints are the text colour at a few
    percent, so they darken a light theme and lighten a dark one. */
 .sess-hist, .md { --sv-tint: color-mix(in srgb, var(--ds-text-primary) 7%, transparent); --sv-tint-strong: color-mix(in srgb, var(--ds-text-primary) 13%, transparent); --sv-hairline: color-mix(in srgb, var(--ds-text-primary) 20%, transparent); }
-.sess-hist { --sv-left: 0px; --sv-cell: 8.43px; --sv-row: 17px; --sv-mono: ui-monospace, 'SF Mono', Menlo, monospace; --sv-mono-size: 14px; --sv-gutter: calc(var(--sv-cell) * 2); --sv-measure: 42rem; --sv-edge: 28px; position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; container-type: inline-size; background: var(--ds-bg-primary); cursor: auto; }
+.sess-hist { --sv-left: 0px; --sv-cell: 8.43px; --sv-row: 17px; --sv-mono: ui-monospace, 'SF Mono', Menlo, monospace; --sv-mono-size: 14px; --sv-gutter: calc(var(--sv-cell) * 2); --sv-measure: 42rem; --sv-edge: 28px; --sv-bar: calc(var(--sv-row) * 2); position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; flex-direction: column; container-type: inline-size; background: var(--ds-bg-primary); cursor: auto; }
 .sess-hist[hidden] { display: none; }
 #terminals.overview-mode .sess-hist { display: none; }
 /* overflow-anchor: the module holds the reading position itself, and two of them fight.
    The mask lets text leave under the tab strip and the input box instead of being cut by them. */
-.sess-hist-body { position: relative; flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--sv-hairline) transparent; mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent); font-size: 15px; line-height: 1.6; color: var(--ds-text-primary); }
+.sess-hist-body { position: relative; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--sv-hairline) transparent; mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent); font-size: 15px; line-height: 1.6; color: var(--ds-text-primary); }
+.sess-hist-body[hidden] { display: none; }
 /* A short conversation sits at the bottom, next to the input box. */
-.sess-hist-column { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: 100%; padding: 22px var(--sv-edge) 16px var(--sv-left); }
+.sess-hist-column { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: 100%; padding: 22px var(--sv-edge) 22px var(--sv-left); }
 .sess-hist button:focus-visible, .sess-hist a:focus-visible { outline: 2px solid var(--ds-accent-blue); outline-offset: 1px; }
 
 /* A row: the mark, then what it marks. */
@@ -2329,10 +2331,36 @@ kbd {
 
 .sess-hist-more { align-self: flex-start; margin: 0 0 18px var(--sv-gutter); padding: 3px 0; background: none; border: 0; color: var(--ds-text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
 .sess-hist-more:hover { color: var(--ds-text-primary); text-decoration: underline; }
-.sess-hist-latest { position: absolute; right: 22px; bottom: 14px; display: inline-flex; align-items: center; gap: 7px; padding: 5px 13px 5px 11px; background: var(--ds-bg-secondary); border: 1px solid var(--ds-border); border-radius: 999px; box-shadow: 0 4px 14px var(--ds-shadow); color: var(--ds-text-primary); font-family: inherit; font-size: 12px; line-height: 1.5; cursor: pointer; }
+.sess-hist-latest { position: absolute; right: 22px; bottom: calc(14px + var(--sv-bar)); display: inline-flex; align-items: center; gap: 7px; padding: 5px 13px 5px 11px; background: var(--ds-bg-secondary); border: 1px solid var(--ds-border); border-radius: 999px; box-shadow: 0 4px 14px var(--ds-shadow); color: var(--ds-text-primary); font-family: inherit; font-size: 12px; line-height: 1.5; cursor: pointer; }
 .sess-hist-latest::before { content: ''; width: 6px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .sess-hist-latest:hover { background: var(--ds-bg-tertiary); color: var(--ds-text-bright); }
 .sess-hist-latest[hidden] { display: none; }
+
+/* The bar between the pane and Claude Code's controls: what else the pane can show. It is two
+   rows of the terminal's grid under a rule as wide as the terminal's own, so it reads as one
+   more band of the controls below it and not as the end of the conversation. Its buttons are
+   boxed for the same reason: a bare line here is taken for a line of work that opens. The box
+   starts one cell in, so its label starts on the text column. */
+.sess-hist-bar { flex: none; display: flex; align-items: center; gap: var(--sv-cell); box-sizing: border-box; height: var(--sv-bar); margin: 0 calc(var(--sv-edge) - var(--sv-cell) * 2) 0 var(--sv-left); padding: 0 var(--sv-cell); border-top: 1px solid var(--sv-hairline); }
+.sess-hist-tool { display: inline-flex; align-items: baseline; gap: var(--sv-cell); padding: 2px calc(var(--sv-cell) - 1px); background: none; border: 1px solid var(--sv-hairline); border-radius: 4px; color: var(--ds-text-secondary); font: inherit; font-size: 12.5px; line-height: 1.5; cursor: pointer; }
+.sess-hist-tool:hover { background: var(--sv-tint); color: var(--ds-text-primary); }
+.sess-hist-tool[aria-pressed="true"] { background: var(--sv-tint-strong); border-color: transparent; color: var(--ds-text-bright); }
+.sess-hist-count { color: var(--ds-text-primary); font-variant-numeric: tabular-nums; }
+.sess-hist-tool[aria-pressed="true"] .sess-hist-count { color: inherit; }
+.sess-hist-count:empty { display: none; }
+
+/* A decision, in the list the bar's button shows: the question under the agent's dot with the
+   buttons it offered, then what you chose on the band a prompt gets. */
+.sess-hist-decision .sess-hist-answer .sess-hist-said > * { max-width: var(--sv-measure); }
+.sess-hist-asked { font-weight: 650; color: var(--ds-text-bright); }
+.sess-hist-asked-prompt { margin-top: 2px; overflow-wrap: anywhere; }
+.sess-hist-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.sess-hist-option { padding: 1px 9px; border: 1px solid var(--sv-hairline); border-radius: 4px; color: var(--ds-text-secondary); font-size: 13px; line-height: 1.55; }
+.sess-hist-option.is-chosen { border-color: var(--ds-text-secondary); color: var(--ds-text-bright); }
+.sess-hist-page { margin-top: 7px; font-size: 13px; }
+.sess-hist-page .sess-hist-link { margin-top: 0; }
+.sess-hist-note { margin-top: calc(var(--sv-row) / 2); color: var(--ds-text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sess-hist-prompt.is-clamped .sess-hist-note { max-height: calc(8 * var(--sv-row)); overflow: hidden; mask-image: linear-gradient(#000 60%, transparent); }
 
 /* A narrow tab has no room for the times. */
 @container (max-width: 520px) {
